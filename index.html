@@ -3671,68 +3671,82 @@
     // 9. 事件監聽器綁定與初始化啟動
     // =========================================================================
     function bindEvents() {
-      document.getElementById('btnNewGame').addEventListener('click', () => {
+      const safeBind = (id, eventName, handler) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener(eventName, e => {
+          try {
+            handler(e);
+          } catch (err) {
+            console.error(`[${id}] ${eventName} 處理失敗：`, err);
+            showToast(`操作發生錯誤：${err && err.message ? err.message : String(err)}`, 'error');
+          }
+        });
+      };
+
+      safeBind('btnNewGame', 'click', () => {
         startNewGame(app.activeHumanSide);
         showToast('已開始新對局！', 'success');
       });
 
-      document.getElementById('btnFlipBoard').addEventListener('click', () => {
+      safeBind('btnFlipBoard', 'click', () => {
         app.flipped = !app.flipped;
         renderBoard();
       });
 
-      document.getElementById('btnQuickUndo').addEventListener('click', undoMove);
-      document.getElementById('btnQuickFirst').addEventListener('click', () => {
+      safeBind('btnQuickUndo', 'click', undoMove);
+      safeBind('btnQuickFirst', 'click', () => {
         if (app.openingDemo.active) setOpeningDemoStep(0);
         else enterReviewAt(-1);
       });
-      document.getElementById('btnQuickPrev').addEventListener('click', () => {
+      safeBind('btnQuickPrev', 'click', () => {
         if (app.openingDemo.active) setOpeningDemoStep(app.openingDemo.stepIndex - 1);
         else enterReviewAt(app.reviewMode ? app.reviewIndex - 1 : app.history.length - 2);
       });
-      document.getElementById('btnQuickNext').addEventListener('click', () => {
+      safeBind('btnQuickNext', 'click', () => {
         if (app.openingDemo.active) setOpeningDemoStep(app.openingDemo.stepIndex + 1);
         else if (app.reviewMode) enterReviewAt(app.reviewIndex + 1);
       });
-      document.getElementById('btnQuickLast').addEventListener('click', () => {
+      safeBind('btnQuickLast', 'click', () => {
         if (app.openingDemo.active) setOpeningDemoStep(app.openingDemo.steps.length);
         else if (app.history.length > 0) enterReviewAt(app.history.length - 1);
       });
 
-      document.getElementById('btnStepFirst').addEventListener('click', () => enterReviewAt(-1));
-      document.getElementById('btnStepPrev').addEventListener('click', () => {
+      safeBind('btnStepFirst', 'click', () => enterReviewAt(-1));
+      safeBind('btnStepPrev', 'click', () => {
         enterReviewAt(app.reviewMode ? app.reviewIndex - 1 : app.history.length - 2);
       });
-      document.getElementById('btnStepNext').addEventListener('click', () => {
+      safeBind('btnStepNext', 'click', () => {
         if (app.reviewMode) enterReviewAt(app.reviewIndex + 1);
       });
-      document.getElementById('btnStepLast').addEventListener('click', () => {
+      safeBind('btnStepLast', 'click', () => {
         if (app.history.length > 0) enterReviewAt(app.history.length - 1);
       });
-      document.getElementById('btnFinishAnalyze').addEventListener('click', () => {
+      safeBind('btnFinishAnalyze', 'click', () => {
         if (app.batchAnalyzing) {
           cancelStockfishReviewAnalysis();
         } else {
-          finishAndAnalyzeGame();
+          void finishAndAnalyzeGame();
         }
       });
 
-      document.getElementById('btnResetDrill').addEventListener('click', () => {
+      safeBind('btnResetDrill', 'click', () => {
         if (app.reviewMode && app.reviewIndex >= 0) {
           initDrillForCurrentReview();
           refreshAllUI();
         }
       });
-      document.getElementById('btnContinueFromReview').addEventListener('click', continueGameFromCurrentReview);
-      document.getElementById('btnDemoBestMove').addEventListener('click', () => {
+      safeBind('btnContinueFromReview', 'click', continueGameFromCurrentReview);
+      safeBind('btnDemoBestMove', 'click', () => {
         if (app.drill.active && app.drill.stepPhase === 'await_user' && app.drill.bestMove) {
-          executeDrillUserMove(app.drill.bestMove);
+          void executeDrillUserMove(app.drill.bestMove);
         }
       });
 
       const btnSideWhite = document.getElementById('btnSideWhite');
       const btnSideBlack = document.getElementById('btnSideBlack');
       const syncSideButtons = () => {
+        if (!btnSideWhite || !btnSideBlack) return;
         if (app.activeHumanSide === 'w') {
           btnSideWhite.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition';
           btnSideBlack.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition';
@@ -3742,14 +3756,14 @@
         }
       };
 
-      btnSideWhite.addEventListener('click', () => {
+      safeBind('btnSideWhite', 'click', () => {
         syncSideButtons();
         startNewGame('w');
         syncSideButtons();
         showToast('已切換為執白對弈。', 'info');
       });
 
-      btnSideBlack.addEventListener('click', () => {
+      safeBind('btnSideBlack', 'click', () => {
         app.activeHumanSide = 'b';
         syncSideButtons();
         startNewGame('b');
@@ -3757,7 +3771,8 @@
       });
 
       const btnLive = document.getElementById('btnToggleLiveAnalysis');
-      btnLive.addEventListener('click', () => {
+      safeBind('btnToggleLiveAnalysis', 'click', () => {
+        if (!btnLive) return;
         app.liveAnalysisEnabled = !app.liveAnalysisEnabled;
         btnLive.setAttribute('aria-pressed', String(app.liveAnalysisEnabled));
         if (app.liveAnalysisEnabled) {
@@ -3778,34 +3793,40 @@
 
       const depthSlider = document.getElementById('depthSlider');
       const depthLabel = document.getElementById('depthValueLabel');
-      depthSlider.addEventListener('input', () => {
+      safeBind('depthSlider', 'input', () => {
+        if (!depthSlider || !depthLabel) return;
         app.aiDepth = Number(depthSlider.value) || 3;
         depthLabel.textContent = `${app.aiDepth} 層`;
       });
 
       const pgnModal = document.getElementById('pgnModal');
       const pgnTextarea = document.getElementById('pgnTextarea');
-      document.getElementById('btnOpenPgn').addEventListener('click', () => pgnModal.classList.remove('hidden'));
-      document.getElementById('btnClosePgn').addEventListener('click', () => pgnModal.classList.add('hidden'));
-      document.getElementById('btnCancelPgn').addEventListener('click', () => pgnModal.classList.add('hidden'));
+      safeBind('btnOpenPgn', 'click', () => pgnModal && pgnModal.classList.remove('hidden'));
+      safeBind('btnClosePgn', 'click', () => pgnModal && pgnModal.classList.add('hidden'));
+      safeBind('btnCancelPgn', 'click', () => pgnModal && pgnModal.classList.add('hidden'));
 
-      document.getElementById('btnSamplePgn1').addEventListener('click', () => {
-        pgnTextarea.value = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. O-O O-O 11. Re1';
+      safeBind('btnSamplePgn1', 'click', () => {
+        if (pgnTextarea) {
+          pgnTextarea.value = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. O-O O-O 11. Re1';
+        }
       });
-      document.getElementById('btnSamplePgn2').addEventListener('click', () => {
-        pgnTextarea.value = '1. e4 c6 2. d4 d5 3. Nd2 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3';
+      safeBind('btnSamplePgn2', 'click', () => {
+        if (pgnTextarea) {
+          pgnTextarea.value = '1. e4 c6 2. d4 d5 3. Nd2 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3';
+        }
       });
 
       const timeSlider = document.getElementById('timeLimitSlider');
       const timeLabel = document.getElementById('timeLimitValueLabel');
-      timeSlider.addEventListener('input', () => {
+      safeBind('timeLimitSlider', 'input', () => {
+        if (!timeSlider || !timeLabel) return;
         app.aiTimeLimitMs = Number(timeSlider.value) || 1200;
         timeLabel.textContent = `${(app.aiTimeLimitMs / 1000).toFixed(1)}s`;
       });
 
-      document.getElementById('btnParseAndAnalyzePgn').addEventListener('click', async () => {
+      safeBind('btnParseAndAnalyzePgn', 'click', async () => {
         try {
-          const raw = pgnTextarea.value.trim();
+          const raw = pgnTextarea ? pgnTextarea.value.trim() : '';
           if (!raw) {
             showToast('請先貼上 PGN 棋譜內容。', 'error');
             return;
@@ -3830,7 +3851,7 @@
           app.gameState = finalState;
           app.lastMove = history[history.length - 1].move;
           app.gameEnded = true;
-          pgnModal.classList.add('hidden');
+          if (pgnModal) pgnModal.classList.add('hidden');
           if (typeof resizeCanvas === 'function') resizeCanvas();
           refreshAllUI();
 
@@ -3852,20 +3873,24 @@
 
       const fenModal = document.getElementById('fenModal');
       const fenTextarea = document.getElementById('fenTextarea');
-      document.getElementById('btnOpenFen').addEventListener('click', () => fenModal.classList.remove('hidden'));
-      document.getElementById('btnCloseFen').addEventListener('click', () => fenModal.classList.add('hidden'));
-      document.getElementById('btnCancelFen').addEventListener('click', () => fenModal.classList.add('hidden'));
+      safeBind('btnOpenFen', 'click', () => fenModal && fenModal.classList.remove('hidden'));
+      safeBind('btnCloseFen', 'click', () => fenModal && fenModal.classList.add('hidden'));
+      safeBind('btnCancelFen', 'click', () => fenModal && fenModal.classList.add('hidden'));
 
-      document.getElementById('btnSampleFen1').addEventListener('click', () => {
-        fenTextarea.value = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w kq - 2 6';
+      safeBind('btnSampleFen1', 'click', () => {
+        if (fenTextarea) {
+          fenTextarea.value = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w kq - 2 6';
+        }
       });
-      document.getElementById('btnSampleFen2').addEventListener('click', () => {
-        fenTextarea.value = '8/5pk1/6p1/8/3R4/6P1/5P1P/6K1 w - - 0 38';
+      safeBind('btnSampleFen2', 'click', () => {
+        if (fenTextarea) {
+          fenTextarea.value = '8/5pk1/6p1/8/3R4/6P1/5P1P/6K1 w - - 0 38';
+        }
       });
 
-      document.getElementById('btnParseAndAnalyzeFen').addEventListener('click', async () => {
+      safeBind('btnParseAndAnalyzeFen', 'click', async () => {
         try {
-          const raw = fenTextarea.value.trim();
+          const raw = fenTextarea ? fenTextarea.value.trim() : '';
           if (!raw) {
             showToast('請先貼上 FEN 局面字串。', 'error');
             return;
@@ -3891,10 +3916,13 @@
             Math.min(600, Math.max(200, app.aiTimeLimitMs))
           );
           const bestSan = evalRes.move ? moveToSan(parsedState, evalRes.move) : '無';
-          document.getElementById('engineStatsText').textContent =
-            `深度 ${evalRes.reachedDepth}/${app.aiDepth} · 耗時 ${evalRes.elapsedMs}ms · 評估 ${formatEvalPawns(evalRes.evalCp)} · 建議 ${bestSan}`;
+          const statsEl = document.getElementById('engineStatsText');
+          if (statsEl) {
+            statsEl.textContent =
+              `深度 ${evalRes.reachedDepth}/${app.aiDepth} · 耗時 ${evalRes.elapsedMs}ms · 評估 ${formatEvalPawns(evalRes.evalCp)} · 建議 ${bestSan}`;
+          }
 
-          fenModal.classList.add('hidden');
+          if (fenModal) fenModal.classList.add('hidden');
           if (typeof resizeCanvas === 'function') resizeCanvas();
           refreshAllUI();
           showToast(`已載入 FEN 局面！目前評估 ${formatEvalPawns(evalRes.evalCp)}，建議著法：${bestSan}。`, 'success');
@@ -3904,15 +3932,15 @@
       });
 
       const openingsModal = document.getElementById('openingsModal');
-      document.getElementById('btnOpenOpenings').addEventListener('click', () => {
+      safeBind('btnOpenOpenings', 'click', () => {
         renderOpeningsModalList();
-        openingsModal.classList.remove('hidden');
+        if (openingsModal) openingsModal.classList.remove('hidden');
       });
-      document.getElementById('btnCloseOpenings').addEventListener('click', () => openingsModal.classList.add('hidden'));
-      document.getElementById('btnOpeningPrev').addEventListener('click', () => setOpeningDemoStep(app.openingDemo.stepIndex - 1));
-      document.getElementById('btnOpeningNext').addEventListener('click', () => setOpeningDemoStep(app.openingDemo.stepIndex + 1));
-      document.getElementById('btnOpeningPlayToggle').addEventListener('click', toggleOpeningAutoPlay);
-      document.getElementById('btnOpeningPlayFromHere').addEventListener('click', playFromCurrentOpeningDemo);
+      safeBind('btnCloseOpenings', 'click', () => openingsModal && openingsModal.classList.add('hidden'));
+      safeBind('btnOpeningPrev', 'click', () => setOpeningDemoStep(app.openingDemo.stepIndex - 1));
+      safeBind('btnOpeningNext', 'click', () => setOpeningDemoStep(app.openingDemo.stepIndex + 1));
+      safeBind('btnOpeningPlayToggle', 'click', toggleOpeningAutoPlay);
+      safeBind('btnOpeningPlayFromHere', 'click', playFromCurrentOpeningDemo);
 
       window.addEventListener('resize', resizeCanvas);
       if (typeof ResizeObserver !== 'undefined') {
@@ -3931,15 +3959,31 @@
       }
     }
 
+    let appInitialized = false;
     function initApp() {
-      bindEvents();
-      resizeCanvas();
-      refreshAllUI();
-      requestAnimationFrame(() => {
+      if (appInitialized) return;
+      appInitialized = true;
+      try {
+        bindEvents();
         resizeCanvas();
-        renderBoard();
-      });
+        refreshAllUI();
+        requestAnimationFrame(() => {
+          resizeCanvas();
+          renderBoard();
+        });
+      } catch (err) {
+        console.error('initApp 發生錯誤：', err);
+        showToast(`初始化發生錯誤：${err && err.message ? err.message : String(err)}`, 'error');
+      }
     }
+
+    window.addEventListener('error', e => {
+      console.error('全域執行錯誤：', e.error || e.message);
+    });
+
+    window.addEventListener('unhandledrejection', e => {
+      console.error('未捕捉的 Promise 錯誤：', e.reason);
+    });
 
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initApp);
