@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
   <style>
     body {
-      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      font-family: 'Inter', 'Noto Sans+TC', system-ui, -apple-system, sans-serif;
       background-color: #090d16;
       color: #e2e8f0;
       overflow-x: hidden;
@@ -855,7 +855,6 @@
       const enemy = mover === 'w' ? 'b' : 'w';
       const homeRow = mover === 'w' ? 7 : 0;
 
-      // getLegalMoves 內改用輕量棋盤複製檢查自家王是否被將軍，避免深層搜尋時重複 cloneState 與複製 captured
       for (const m of pseudo) {
         const b = state.board.map(row => row.map(cell => (cell ? { ...cell } : null)));
         const piece = b[m.from.r][m.from.c];
@@ -992,10 +991,9 @@
     function evaluateBoardWhitePerspective(board, state = null) {
       const stage = detectGameStage(board);
       let score = 0;
-      let materialDiffWhite = 0; // 正值代表白方子力領先，負值代表黑方子力領先
+      let materialDiffWhite = 0;
       let wKing = null;
       let bKing = null;
-      let queensOnBoard = 0;
 
       for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
@@ -1007,7 +1005,6 @@
           } else {
             const val = PIECE_VALUES[p.type];
             materialDiffWhite += p.color === 'w' ? val : -val;
-            if (p.type === 'q') queensOnBoard += 1;
           }
 
           const base = PIECE_VALUES[p.type];
@@ -1021,7 +1018,6 @@
 
           let extra = 0;
 
-          // 開局階段：鼓勵輕子出動與中心控制（不依賴 fullMoveNumber）
           if (stage.key === 'opening') {
             if (p.type === 'n' || p.type === 'b') {
               const homeRow = p.color === 'w' ? 7 : 0;
@@ -1032,7 +1028,6 @@
             }
           }
 
-          // 殘局階段：鼓勵兵推進與車佔據第 7/2 橫列
           if (stage.key === 'endgame') {
             if (p.type === 'p') {
               const adv = p.color === 'w' ? (6 - r) : (r - 1);
@@ -1049,7 +1044,6 @@
         }
       }
 
-      // 殘局國王靠攏：只獎勵子力領先的一方（白領先加分、黑領先扣分）
       if (stage.key === 'endgame' && wKing && bKing && materialDiffWhite !== 0) {
         const manhattan = Math.abs(wKing.r - bKing.r) + Math.abs(wKing.c - bKing.c);
         const kingProximityBonus = (14 - manhattan) * 3;
@@ -1081,9 +1075,6 @@
       return s;
     }
 
-    /**
-     * 寧靜搜尋（Quiescence Search）：在葉節點只展開吃子與升變著法，避免戰術交換尚未結算就截斷
-     */
     function quiescence(state, alpha, beta, maximizingWhite, ctx, qDepth = 0, maxQDepth = 6) {
       ctx.nodes += 1;
       if ((ctx.nodes & 255) === 0 && ctx.deadline !== null && performance.now() > ctx.deadline) {
@@ -1112,7 +1103,6 @@
         if (standPat < beta) beta = standPat;
       }
 
-      // 只展開吃子與升變著法
       const tacticalMoves = legalMoves.filter(m => Boolean(m.captured || m.enPassant || m.promotion));
       if (tacticalMoves.length === 0) {
         return standPat;
@@ -1191,9 +1181,6 @@
       }
     }
 
-    /**
-     * 迭代加深搜尋最佳著法與白棋視角評估值
-     */
     function findBestMoveWithEval(state, maxDepth = 3, timeLimitMs = 1200) {
       const startTime = performance.now();
       const legalMoves = getLegalMoves(state);
@@ -1381,9 +1368,6 @@
       };
     }
 
-    /**
-     * 產生具體的替代著法原因說明（尤其針對 Inaccuracy、Mistake 與 Blunder）
-     */
     function buildMoveExplanation(rec) {
       const { mover, san, bestMove, bestMoveSan, quality, stateBefore, evalBeforeCp, evalAfterCp, bestEvalCp } = rec;
       const sideName = mover === 'w' ? '白方' : '黑方';
@@ -1447,9 +1431,6 @@
       k: '王'
     };
 
-    /**
-     * 將遊戲狀態轉換為標準 FEN 字串
-     */
     function stateToFen(state) {
       const rows = [];
       for (let r = 0; r < 8; r++) {
@@ -1493,9 +1474,6 @@
       return `${rows.join('/')} ${turnStr} ${castlingStr} ${epStr} ${halfMove} ${fullMove}`;
     }
 
-    /**
-     * 將 UCI 著法字串（如 e2e4、e7e8q）轉回合法的 move 物件
-     */
     function uciToMove(state, uciStr) {
       if (!uciStr || typeof uciStr !== 'string') return null;
       const trimmed = uciStr.trim().toLowerCase();
@@ -1530,9 +1508,6 @@
       );
     }
 
-    /**
-     * 依分厘兵 cp 計算勝率（0 ~ 100），mate 則先換算為 ±1000 cp
-     */
     function cpToWinPercent(cp, mate = null) {
       let effectiveCp = cp;
       if (typeof mate === 'number' && Number.isFinite(mate) && mate !== 0) {
@@ -1542,9 +1517,6 @@
       return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
     }
 
-    /**
-     * 依走子方勝率損失分級（<2 Best、<5 Good、<10 Inaccuracy、<20 Mistake，其餘 Blunder）
-     */
     function classifyMoveByWinLoss(winLossPct) {
       const loss = Math.max(0, Number.isFinite(winLossPct) ? winLossPct : 0);
       if (loss < 2) {
@@ -1616,21 +1588,13 @@
       lastStopPromise: Promise.resolve()
     };
 
-    function resolveStockfishAssetUrl(fileName) {
-      try {
-        return new URL(`stockfish/${fileName}`, window.location.href).href;
-      } catch (_) {
-        return `stockfish/${fileName}`;
-      }
-    }
-
     async function ensureStockfishReady(timeoutMs = 15000) {
       if (stockfishReviewEngine.worker) return stockfishReviewEngine.worker;
       if (stockfishReviewEngine.initPromise) return stockfishReviewEngine.initPromise;
 
       stockfishReviewEngine.initPromise = (async () => {
-        const jsUrl = resolveStockfishAssetUrl('stockfish-19-lite-single.js');
-        const wasmUrl = resolveStockfishAssetUrl('stockfish-19-lite-single.wasm');
+        const jsUrl = 'https://cdn.jsdelivr.net/npm/stockfish/src/stockfish-19-lite-single.js';
+        const wasmUrl = 'https://cdn.jsdelivr.net/npm/stockfish/src/stockfish-19-lite-single.wasm';
 
         let jsBlobUrl = null;
         let wasmBlobUrl = null;
@@ -1757,9 +1721,6 @@
       };
     }
 
-    /**
-     * 送出 stop 並等待引擎確認停止（收到 bestmove 或逾時），避免舊搜尋晚到結果錯位
-     */
     function waitUntilEngineStopped(worker, maxWaitMs = 1500) {
       if (!worker) return Promise.resolve();
       const stopTask = new Promise(resolve => {
@@ -2458,7 +2419,7 @@
       pendingPromotionMove: null,
       drill: {
         active: false,
-        stepPhase: 'idle', // 'await_user' | 'done'
+        stepPhase: 'idle',
         baseStateBeforeMove: null,
         currentState: null,
         bestMove: null,
@@ -3345,9 +3306,6 @@
       refreshAllUI();
     }
 
-    /**
-     * 評估條與走勢圖：覆盤模式下改用 Stockfish 的 cp
-     */
     function updateEvalBarAndChart() {
       const dispState = getDisplayedState();
       let cp;
@@ -3451,7 +3409,6 @@
           else if (qKey === 'mistake') mistakeCount += 1;
           else if (qKey === 'inaccuracy') inaccuracyCount += 1;
 
-          // 依勝率損失換算單步精度（0~100%）
           const moveAcc = Math.max(0, Math.min(100, 100 - winLoss * 2.2));
           accuracySum += moveAcc;
         }
@@ -3600,7 +3557,8 @@
       if (rec.quality) {
         qBadge.textContent = rec.quality.label;
         qBadge.className = `px-2 py-0.5 rounded-md text-xs font-semibold ${rec.quality.badgeClass}`;
-        deltaEl.textContent = `著法損失：${rec.quality.loss} cp`;
+        const lossFormatted = rec.quality.unit === '%' ? `${Number(rec.quality.loss).toFixed(1)}%` : `${rec.quality.loss} cp`;
+        deltaEl.textContent = `著法損失：${lossFormatted}`;
       } else {
         qBadge.textContent = '未分析';
         qBadge.className = 'px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-slate-300';
@@ -3698,7 +3656,6 @@
         renderBoard();
       });
 
-      // 快捷步進與悔棋
       document.getElementById('btnQuickUndo').addEventListener('click', undoMove);
       document.getElementById('btnQuickFirst').addEventListener('click', () => {
         if (app.openingDemo.active) setOpeningDemoStep(0);
@@ -3717,7 +3674,6 @@
         else if (app.history.length > 0) enterReviewAt(app.history.length - 1);
       });
 
-      // 右側逐著覆盤步進與演練
       document.getElementById('btnStepFirst').addEventListener('click', () => enterReviewAt(-1));
       document.getElementById('btnStepPrev').addEventListener('click', () => {
         enterReviewAt(app.reviewMode ? app.reviewIndex - 1 : app.history.length - 2);
