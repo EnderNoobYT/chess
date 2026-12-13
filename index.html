@@ -2960,15 +2960,9 @@
       const wrapper = document.getElementById('boardWrapper');
       if (!wrapper || !canvas || !ctx) return;
       const rect = wrapper.getBoundingClientRect();
-      const availWidth = rect.width || wrapper.clientWidth || wrapper.parentElement?.clientWidth || 0;
-      if (availWidth <= 0) {
-        requestAnimationFrame(() => renderBoard());
-        return;
-      }
+      const availWidth = rect.width || wrapper.clientWidth || wrapper.parentElement?.clientWidth || 320;
       const size = Math.max(160, Math.floor(availWidth));
-      if (wrapper.style.height !== `${size}px`) {
-        wrapper.style.height = `${size}px`;
-      }
+      wrapper.style.height = `${size}px`;
       const dpr = window.devicePixelRatio || 1;
       canvas.style.width = `${size}px`;
       canvas.style.height = `${size}px`;
@@ -2999,9 +2993,9 @@
     function renderBoard() {
       if (!canvas || !ctx) return;
       const rect = canvas.getBoundingClientRect();
-      const size = rect.width || (canvas.width / (window.devicePixelRatio || 1)) || 400;
+      const size = rect.width || (canvas.width / (window.devicePixelRatio || 1)) || 320;
       const sq = size / 8;
-      const dispState = getDisplayedState();
+      const dispState = getDisplayedState() || createInitialGameState();
       if (!dispState || !dispState.board) return;
 
       ctx.clearRect(0, 0, size, size);
@@ -3979,10 +3973,10 @@
         bindEvents();
         resizeCanvas();
         refreshAllUI();
-        requestAnimationFrame(() => {
+        setTimeout(() => {
           resizeCanvas();
           renderBoard();
-        });
+        }, 120);
       } catch (err) {
         console.error('initApp 發生錯誤：', err);
         showToast(`初始化發生錯誤：${err && err.message ? err.message : String(err)}`, 'error');
