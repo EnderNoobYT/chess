@@ -2948,10 +2948,15 @@
       const wrapper = document.getElementById('boardWrapper');
       if (!wrapper || !canvas || !ctx) return;
       const rect = wrapper.getBoundingClientRect();
-      const availWidth = rect.width || wrapper.clientWidth || 0;
-      if (availWidth <= 0) return;
+      const availWidth = rect.width || wrapper.clientWidth || wrapper.parentElement?.clientWidth || 0;
+      if (availWidth <= 0) {
+        requestAnimationFrame(() => renderBoard());
+        return;
+      }
       const size = Math.max(160, Math.floor(availWidth));
-      wrapper.style.height = `${size}px`;
+      if (wrapper.style.height !== `${size}px`) {
+        wrapper.style.height = `${size}px`;
+      }
       const dpr = window.devicePixelRatio || 1;
       canvas.style.width = `${size}px`;
       canvas.style.height = `${size}px`;
@@ -3913,7 +3918,14 @@
       if (typeof ResizeObserver !== 'undefined') {
         const boardWrapper = document.getElementById('boardWrapper');
         if (boardWrapper) {
-          const ro = new ResizeObserver(() => resizeCanvas());
+          let rafId = null;
+          const ro = new ResizeObserver(() => {
+            if (rafId) cancelAnimationFrame(rafId);
+            rafId = requestAnimationFrame(() => {
+              rafId = null;
+              resizeCanvas();
+            });
+          });
           ro.observe(boardWrapper);
         }
       }
@@ -3923,7 +3935,10 @@
       bindEvents();
       resizeCanvas();
       refreshAllUI();
-      requestAnimationFrame(() => resizeCanvas());
+      requestAnimationFrame(() => {
+        resizeCanvas();
+        renderBoard();
+      });
     }
 
     if (document.readyState === 'loading') {
