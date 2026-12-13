@@ -1,0 +1,3965 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>互動式西洋棋與覆盤分析平台</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+      background-color: #090d16;
+      color: #e2e8f0;
+      overflow-x: hidden;
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+    /* 自訂捲軸 */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.6);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.7);
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#090d16] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+  <!-- 頂部導覽列 -->
+  <header class="border-b border-slate-800/80 bg-slate-950/85 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 font-extrabold text-lg shadow-lg shadow-emerald-500/20">
+          ♛
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">西洋棋對弈與覆盤分析工坊</h1>
+          <p class="text-[11px] sm:text-xs text-slate-400">Canvas 棋盤 · 開/殘局評估 · PGN 分析 · 最佳著法互動演練</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnNewGame" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-bold text-xs sm:text-sm shadow-md shadow-emerald-500/20 transition">
+          新對局
+        </button>
+        <button id="btnFlipBoard" type="button" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-xs sm:text-sm transition">
+          翻轉棋盤
+        </button>
+        <button id="btnOpenPgn" type="button" class="px-3 py-2 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 border border-indigo-400/40 text-indigo-200 font-semibold text-xs sm:text-sm transition">
+          貼上 PGN 分析
+        </button>
+        <button id="btnOpenFen" type="button" class="px-3 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-semibold text-xs sm:text-sm transition">
+          貼上 FEN 分析
+        </button>
+        <button id="btnOpenOpenings" type="button" class="px-3 py-2 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/40 text-violet-200 font-semibold text-xs sm:text-sm transition">
+          開局示範
+        </button>
+        <button id="btnFinishAnalyze" type="button" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs sm:text-sm shadow-md shadow-amber-400/20 transition">
+          結束對局並分析
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- 提示訊息列（取代 alert） -->
+  <div id="toastBanner" class="hidden max-w-[1440px] mx-auto px-3 sm:px-6 pt-3">
+    <div id="toastInner" class="px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 bg-slate-900 border-slate-700 text-slate-200">
+      <span id="toastText"></span>
+      <button id="btnCloseToast" type="button" class="text-slate-400 hover:text-white text-xs px-2 py-0.5 rounded">關閉</button>
+    </div>
+  </div>
+
+  <!-- 主內容區 -->
+  <main class="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <!-- 左側：棋盤與形勢條（7 欄） -->
+    <section class="lg:col-span-7 bg-slate-900/75 border border-slate-800/90 rounded-2xl p-3.5 sm:p-4 shadow-xl space-y-3">
+      <!-- 回合、階段與引擎狀態列 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/80 border border-slate-800/80 rounded-xl px-3.5 py-2.5">
+        <div class="flex items-center gap-2.5">
+          <span id="turnDot" class="w-3 h-3 rounded-full bg-white ring-4 ring-white/15"></span>
+          <span id="turnStatusText" class="text-sm font-bold text-white">白棋回合</span>
+          <span id="stageBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">開局階段</span>
+        </div>
+        <div id="engineStatsText" class="text-xs font-mono text-slate-400">深度 -- · 耗時 --ms · 評估 +0.00</div>
+      </div>
+
+      <!-- 形勢條 + 棋盤 -->
+      <div class="flex items-stretch gap-2.5">
+        <div class="w-6 sm:w-7 rounded-xl overflow-hidden border border-slate-700/80 bg-slate-950 flex flex-col justify-between shrink-0 select-none">
+          <div id="evalBarBlack" class="w-full bg-slate-800 text-[9px] font-mono text-slate-200 flex items-center justify-center transition-all duration-300" style="height: 50%;"></div>
+          <div id="evalBarWhite" class="w-full bg-slate-100 text-[9px] font-mono text-slate-900 font-bold flex items-center justify-center transition-all duration-300" style="height: 50%;">+0.00</div>
+        </div>
+        <div id="boardWrapper" class="relative flex-1 min-w-0 aspect-square rounded-xl overflow-hidden border border-slate-700/80 shadow-inner bg-slate-950">
+          <canvas id="chessCanvas" class="w-full h-full block"></canvas>
+        </div>
+      </div>
+
+      <!-- 棋盤下方快捷步進與悔棋控制列 -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/75 px-3 py-2 rounded-xl border border-slate-800/80">
+        <span class="text-xs text-slate-400 font-medium">棋盤快捷操作</span>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <button id="btnQuickUndo" type="button" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition">
+            ↩ 悔棋
+          </button>
+          <button id="btnQuickFirst" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">
+            |◀
+          </button>
+          <button id="btnQuickPrev" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">
+            ◀ 上步
+          </button>
+          <button id="btnQuickNext" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">
+            下步 ▶
+          </button>
+          <button id="btnQuickLast" type="button" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">
+            ▶|
+          </button>
+        </div>
+      </div>
+
+      <!-- 開局示範控制列 -->
+      <div id="openingDemoBar" class="hidden bg-violet-950/35 border border-violet-500/30 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span id="openingDemoTitle" class="text-sm font-bold text-violet-200"></span>
+            <span id="openingDemoEco" class="px-2 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[10px] font-mono"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btnOpeningPrev" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">◀ 上一步</button>
+            <button id="btnOpeningPlayToggle" type="button" class="px-2.5 py-1 rounded-lg bg-violet-500/25 hover:bg-violet-500/35 border border-violet-400/40 text-violet-200 text-xs font-semibold transition">▶ 自動播放</button>
+            <button id="btnOpeningNext" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition">下一步 ▶</button>
+            <button id="btnOpeningPlayFromHere" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">由此對弈</button>
+          </div>
+        </div>
+        <p id="openingDemoDesc" class="text-xs text-slate-300 leading-relaxed"></p>
+      </div>
+
+      <!-- 吃子紀錄 -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs bg-slate-950/60 p-3 rounded-xl border border-slate-800/70">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-400 shrink-0">白方已吃：</span>
+          <span id="capturedByWhite" class="text-slate-200 truncate font-medium">無</span>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-slate-400 shrink-0">黑方已吃：</span>
+          <span id="capturedByBlack" class="text-slate-200 truncate font-medium">無</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：AI 設定、走勢圖、覆盤演練與棋譜（5 欄） -->
+    <aside class="lg:col-span-5 space-y-4">
+      <!-- 棋局精度與預估 Elo 評分 -->
+      <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white">🎯 棋局精度與預估 Elo</h2>
+          <span class="text-[11px] text-slate-400">預估 Elo（粗略估計）· 覆盤後自動計算</span>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">白棋精度 / 預估 Elo（粗略估計）</div>
+            <div class="mt-1 flex items-baseline justify-between gap-2">
+              <span id="whiteAccuracyVal" class="text-base font-extrabold text-emerald-300">—</span>
+              <span id="whiteEloVal" class="text-xs font-mono text-slate-300">—</span>
+            </div>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-3">
+            <div class="text-[11px] text-slate-400">黑棋精度 / 預估 Elo（粗略估計）</div>
+            <div class="mt-1 flex items-baseline justify-between gap-2">
+              <span id="blackAccuracyVal" class="text-base font-extrabold text-sky-300">—</span>
+              <span id="blackEloVal" class="text-xs font-mono text-slate-300">—</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- AI 對手與即時分析設定 -->
+      <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-3.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-white">🤖 AI 對手設定</h2>
+          <div class="inline-flex rounded-xl bg-slate-950 p-1 border border-slate-800">
+            <button id="btnSideWhite" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition">執白</button>
+            <button id="btnSideBlack" type="button" class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition">執黑</button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 bg-slate-950/75 p-3 rounded-xl border border-slate-800/80">
+          <div>
+            <div class="text-xs font-bold text-white">對局中每步即時分析</div>
+            <div class="text-[11px] text-slate-400">每次走棋後自動評估品質、最佳著法與棋子符號</div>
+          </div>
+          <button id="btnToggleLiveAnalysis" type="button" aria-pressed="false" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition shrink-0">
+            已關閉
+          </button>
+        </div>
+
+        <div class="bg-slate-950/75 p-3 rounded-xl border border-slate-800/80 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">搜尋深度</span>
+            <span id="depthValueLabel" class="font-mono font-bold text-amber-300">3 層</span>
+          </div>
+          <input id="depthSlider" type="range" min="1" max="5" step="1" value="3" class="w-full accent-amber-400 cursor-pointer" />
+        </div>
+
+        <div class="bg-slate-950/75 p-3 rounded-xl border border-slate-800/80 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-slate-300 font-medium">思考時間上限</span>
+            <span id="timeLimitValueLabel" class="font-mono font-bold text-amber-300">1.2s</span>
+          </div>
+          <input id="timeLimitSlider" type="range" min="200" max="5200" step="200" value="1200" class="w-full accent-amber-400 cursor-pointer" />
+        </div>
+      </div>
+
+      <!-- 形勢走勢圖 -->
+      <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white">📈 形勢走勢圖</h2>
+          <span id="evalChartSummary" class="text-[11px] font-mono text-slate-400">尚未有走棋數據</span>
+        </div>
+        <div class="bg-slate-950/85 border border-slate-800/90 rounded-xl p-2">
+          <svg id="evalChartSvg" viewBox="0 0 400 92" class="w-full h-24 overflow-visible"></svg>
+        </div>
+      </div>
+
+      <!-- 逐著覆盤與最佳著法互動演練 -->
+      <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-bold text-white">🔍 逐著分析與演練</h2>
+            <span id="analysisModeBadge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">對局模式</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button id="btnStepFirst" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">|◀</button>
+            <button id="btnStepPrev" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">◀ 上步</button>
+            <button id="btnStepNext" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">下步 ▶</button>
+            <button id="btnStepLast" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 transition">▶|</button>
+            <button id="btnContinueFromReview" type="button" class="hidden px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-slate-950 transition">由此續弈</button>
+          </div>
+        </div>
+
+        <!-- 當前選中著法詳情 -->
+        <div class="bg-slate-950/85 border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span id="detailMoveTitle" class="text-sm font-bold text-white">尚未進入逐著覆盤</span>
+            <span id="detailQualityBadge" class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-slate-300">—</span>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 font-mono">
+            <span id="detailEvalDelta">著法損失：—</span>
+            <span>最佳著法：<strong id="detailBestMove" class="text-emerald-300">—</strong></span>
+            <span>走後評估：<strong id="detailAfterEval" class="text-slate-200">+0.00</strong></span>
+          </div>
+          <p id="detailExplanation" class="text-xs text-slate-300 leading-relaxed"></p>
+        </div>
+
+        <!-- 最佳著法互動演練列 -->
+        <div id="drillBar" class="hidden bg-emerald-950/30 border border-emerald-500/30 rounded-xl p-3 space-y-2">
+          <div id="drillStatusText" class="text-xs font-semibold text-emerald-300"></div>
+          <p id="drillFeedbackText" class="text-xs text-slate-300 leading-relaxed"></p>
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <button id="btnDemoBestMove" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition">
+              一鍵示範最佳著法
+            </button>
+            <button id="btnResetDrill" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition">
+              重設此步
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 棋譜列表 -->
+      <div class="bg-slate-900/75 border border-slate-800/90 rounded-2xl p-4 shadow-xl space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white">📜 棋譜紀錄</h2>
+          <span id="moveCountBadge" class="px-2 py-0.5 rounded-md text-xs font-mono bg-slate-800 text-slate-300">0 著</span>
+        </div>
+        <div id="moveListContainer" class="max-h-56 overflow-y-auto space-y-1 font-mono text-xs bg-slate-950/80 border border-slate-800 rounded-xl p-2"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 升變選擇視窗 -->
+  <div id="promotionModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-xs w-full shadow-2xl space-y-4 text-center">
+      <h3 class="text-base font-bold text-white">選擇升變棋子</h3>
+      <div id="promotionChoices" class="grid grid-cols-4 gap-2"></div>
+    </div>
+  </div>
+
+  <!-- 貼上 PGN 分析視窗 -->
+  <div id="pgnModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">貼上 PGN 棋譜進行分析</h3>
+        <button id="btnClosePgn" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1 rounded-lg">✕</button>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button id="btnSamplePgn1" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          載入範例：義大利開局對局
+        </button>
+        <button id="btnSamplePgn2" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          載入範例：外星人棄兵快攻
+        </button>
+      </div>
+      <textarea id="pgnTextarea" rows="5" placeholder="請貼上標準 PGN 記譜，例如：1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5..." class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-indigo-400 focus:outline-none p-3 text-xs font-mono text-slate-200"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="btnCancelPgn" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">取消</button>
+        <button id="btnParseAndAnalyzePgn" type="button" class="px-4 py-2 rounded-xl bg-indigo-400 hover:bg-indigo-300 text-slate-950 text-xs font-bold transition">解析並分析棋局</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 貼上 FEN 分析視窗 -->
+  <div id="fenModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">貼上 FEN 局面進行分析</h3>
+        <button id="btnCloseFen" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1 rounded-lg">✕</button>
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <button id="btnSampleFen1" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          載入範例：中局戰術局面
+        </button>
+        <button id="btnSampleFen2" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">
+          載入範例：車兵殘局
+        </button>
+      </div>
+      <textarea id="fenTextarea" rows="3" placeholder="請貼上 FEN 字串，例如：r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4" class="w-full rounded-xl bg-slate-950 border border-slate-700 focus:border-cyan-400 focus:outline-none p-3 text-xs font-mono text-slate-200"></textarea>
+      <div class="flex justify-end gap-2">
+        <button id="btnCancelFen" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold transition">取消</button>
+        <button id="btnParseAndAnalyzeFen" type="button" class="px-4 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold transition">載入並分析局面</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 開局示範庫選擇視窗 -->
+  <div id="openingsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-2xl w-full shadow-2xl space-y-4 max-h-[85vh] flex flex-col">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">📚 經典西洋棋開局示範庫</h3>
+          <p class="text-xs text-slate-400">選擇開局後可在棋盤逐步示範走法與核心概念，或隨時由此開始與 AI 對弈</p>
+        </div>
+        <button id="btnCloseOpenings" type="button" class="text-slate-400 hover:text-white text-sm px-2 py-1 rounded-lg">✕</button>
+      </div>
+      <div id="openingsListContainer" class="grid grid-cols-1 sm:grid-cols-2 gap-3 overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. 常數、棋子符號與評估表定義
+    // =========================================================================
+    const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const PIECE_VALUES = {
+      p: 100,
+      n: 320,
+      b: 330,
+      r: 500,
+      q: 900,
+      k: 20000
+    };
+
+    const PIECE_GLYPHS = {
+      w: { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘', p: '♙' },
+      b: { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' }
+    };
+
+    // 開/中局位置權重表（白方視角，row 0 為第8橫列，row 7 為第1橫列）
+    const PST_MID = {
+      p: [
+        [0,  0,  0,  0,  0,  0,  0,  0],
+        [50, 50, 50, 50, 50, 50, 50, 50],
+        [10, 10, 20, 30, 30, 20, 10, 10],
+        [5,  5, 10, 27, 27, 10,  5,  5],
+        [0,  0,  5, 22, 22,  5,  0,  0],
+        [5, -5,-10,  0,  0,-10, -5,  5],
+        [5, 10, 10,-20,-20, 10, 10,  5],
+        [0,  0,  0,  0,  0,  0,  0,  0]
+      ],
+      n: [
+        [-50,-40,-30,-30,-30,-30,-40,-50],
+        [-40,-20,  0,  5,  5,  0,-20,-40],
+        [-30,  5, 15, 20, 20, 15,  5,-30],
+        [-30,  0, 15, 20, 20, 15,  0,-30],
+        [-30,  5, 15, 20, 20, 15,  5,-30],
+        [-30,  0, 10, 15, 15, 10,  0,-30],
+        [-40,-20,  0,  0,  0,  0,-20,-40],
+        [-50,-40,-30,-30,-30,-30,-40,-50]
+      ],
+      b: [
+        [-20,-10,-10,-10,-10,-10,-10,-20],
+        [-10,  5,  0,  0,  0,  0,  5,-10],
+        [-10, 10, 10, 10, 10, 10, 10,-10],
+        [-10,  0, 10, 10, 10, 10,  0,-10],
+        [-10,  5,  5, 10, 10,  5,  5,-10],
+        [-10,  0,  5, 10, 10,  5,  0,-10],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-20,-10,-10,-10,-10,-10,-10,-20]
+      ],
+      r: [
+        [0,  0,  0,  5,  5,  0,  0,  0],
+        [5, 10, 10, 10, 10, 10, 10,  5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [-5,  0,  0,  0,  0,  0,  0, -5],
+        [0,  0,  0,  5,  5,  0,  0,  0]
+      ],
+      q: [
+        [-20,-10,-10, -5, -5,-10,-10,-20],
+        [-10,  0,  5,  0,  0,  0,  0,-10],
+        [-10,  5,  5,  5,  5,  5,  0,-10],
+        [0,  0,  5,  5,  5,  5,  0, -5],
+        [-5,  0,  5,  5,  5,  5,  0, -5],
+        [-10,  0,  5,  5,  5,  5,  0,-10],
+        [-10,  0,  0,  0,  0,  0,  0,-10],
+        [-20,-10,-10, -5, -5,-10,-10,-20]
+      ],
+      k: [
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-30,-40,-40,-50,-50,-40,-40,-30],
+        [-20,-30,-30,-40,-40,-30,-30,-20],
+        [-10,-20,-20,-20,-20,-20,-20,-10],
+        [15, 15,  0, -5, -5,  0, 15, 15],
+        [20, 30, 10,  0,  0, 10, 30, 20]
+      ]
+    };
+
+    // 殘局國王位置表（鼓勵國王集中與活躍）
+    const PST_END_KING = [
+      [-50,-30,-30,-30,-30,-30,-30,-50],
+      [-30,-10,  0,  0,  0,  0,-10,-30],
+      [-30,  0, 15, 20, 20, 15,  0,-30],
+      [-30,  0, 20, 30, 30, 20,  0,-30],
+      [-30,  0, 20, 30, 30, 20,  0,-30],
+      [-30,  0, 15, 20, 20, 15,  0,-30],
+      [-30,-20,-10,  0,  0,-10,-20,-30],
+      [-50,-40,-30,-20,-20,-30,-40,-50]
+    ];
+
+    function showToast(msg, tone = 'info') {
+      const banner = document.getElementById('toastBanner');
+      const inner = document.getElementById('toastInner');
+      const text = document.getElementById('toastText');
+      text.textContent = msg;
+      inner.className = 'px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between gap-3 ' + (
+        tone === 'error'
+          ? 'bg-rose-950/90 border-rose-500/50 text-rose-200'
+          : tone === 'success'
+          ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-200'
+          : 'bg-slate-900 border-slate-700 text-slate-200'
+      );
+      banner.classList.remove('hidden');
+    }
+
+    document.getElementById('btnCloseToast').addEventListener('click', () => {
+      document.getElementById('toastBanner').classList.add('hidden');
+    });
+
+    // =========================================================================
+    // 2. 西洋棋狀態與規則引擎
+    // =========================================================================
+    function createInitialGameState() {
+      const backRank = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+      const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      for (let c = 0; c < 8; c++) {
+        board[0][c] = { type: backRank[c], color: 'b' };
+        board[1][c] = { type: 'p', color: 'b' };
+        board[6][c] = { type: 'p', color: 'w' };
+        board[7][c] = { type: backRank[c], color: 'w' };
+      }
+      return {
+        board,
+        turn: 'w',
+        castling: { wK: true, wQ: true, bK: true, bQ: true },
+        enPassant: null, // { r, c } 可被吃過路兵的目標格
+        halfMoveClock: 0,
+        fullMoveNumber: 1,
+        captured: { w: [], b: [] } // w 記錄白方吃到的黑子，b 記錄黑方吃到的白子
+      };
+    }
+
+    function cloneState(state) {
+      return {
+        board: state.board.map(row => row.map(cell => (cell ? { ...cell } : null))),
+        turn: state.turn,
+        castling: { ...state.castling },
+        enPassant: state.enPassant ? { ...state.enPassant } : null,
+        halfMoveClock: state.halfMoveClock,
+        fullMoveNumber: state.fullMoveNumber,
+        captured: {
+          w: state.captured.w.map(p => ({ ...p })),
+          b: state.captured.b.map(p => ({ ...p }))
+        }
+      };
+    }
+
+    function inBounds(r, c) {
+      return r >= 0 && r < 8 && c >= 0 && c < 8;
+    }
+
+    function findKing(board, color) {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (p && p.color === color && p.type === 'k') {
+            return { r, c };
+          }
+        }
+      }
+      return null;
+    }
+
+    /**
+     * 判斷某格 (tr, tc) 是否受到 byColor 方攻擊
+     */
+    function isSquareAttacked(board, tr, tc, byColor) {
+      const pawnDir = byColor === 'w' ? -1 : 1;
+      for (const dc of [-1, 1]) {
+        const pr = tr - pawnDir;
+        const pc = tc - dc;
+        if (inBounds(pr, pc)) {
+          const p = board[pr][pc];
+          if (p && p.color === byColor && p.type === 'p') return true;
+        }
+      }
+
+      const knightJumps = [
+        [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+        [1, -2], [1, 2], [2, -1], [2, 1]
+      ];
+      for (const [dr, dc] of knightJumps) {
+        const nr = tr + dr;
+        const nc = tc + dc;
+        if (inBounds(nr, nc)) {
+          const p = board[nr][nc];
+          if (p && p.color === byColor && p.type === 'n') return true;
+        }
+      }
+
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const kr = tr + dr;
+          const kc = tc + dc;
+          if (inBounds(kr, kc)) {
+            const p = board[kr][kc];
+            if (p && p.color === byColor && p.type === 'k') return true;
+          }
+        }
+      }
+
+      const orthoDirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      for (const [dr, dc] of orthoDirs) {
+        let r = tr + dr;
+        let c = tc + dc;
+        while (inBounds(r, c)) {
+          const p = board[r][c];
+          if (p) {
+            if (p.color === byColor && (p.type === 'r' || p.type === 'q')) return true;
+            break;
+          }
+          r += dr;
+          c += dc;
+        }
+      }
+
+      const diagDirs = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+      for (const [dr, dc] of diagDirs) {
+        let r = tr + dr;
+        let c = tc + dc;
+        while (inBounds(r, c)) {
+          const p = board[r][c];
+          if (p) {
+            if (p.color === byColor && (p.type === 'b' || p.type === 'q')) return true;
+            break;
+          }
+          r += dr;
+          c += dc;
+        }
+      }
+
+      return false;
+    }
+
+    function isInCheck(board, color) {
+      const king = findKing(board, color);
+      if (!king) return false;
+      const enemy = color === 'w' ? 'b' : 'w';
+      return isSquareAttacked(board, king.r, king.c, enemy);
+    }
+
+    /**
+     * 產生偽合法著法
+     */
+    function generatePseudoLegalMoves(state, filterR = null, filterC = null) {
+      const moves = [];
+      const { board, turn, castling, enPassant } = state;
+      const enemy = turn === 'w' ? 'b' : 'w';
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          if (filterR !== null && filterC !== null && (r !== filterR || c !== filterC)) continue;
+          const piece = board[r][c];
+          if (!piece || piece.color !== turn) continue;
+
+          if (piece.type === 'p') {
+            const dir = turn === 'w' ? -1 : 1;
+            const startRow = turn === 'w' ? 6 : 1;
+            const promoRow = turn === 'w' ? 0 : 7;
+
+            const r1 = r + dir;
+            if (inBounds(r1, c) && !board[r1][c]) {
+              if (r1 === promoRow) {
+                for (const promo of ['q', 'r', 'b', 'n']) {
+                  moves.push({ from: { r, c }, to: { r: r1, c }, piece: piece.type, promotion: promo });
+                }
+              } else {
+                moves.push({ from: { r, c }, to: { r: r1, c }, piece: piece.type });
+              }
+
+              const r2 = r + dir * 2;
+              if (r === startRow && inBounds(r2, c) && !board[r2][c]) {
+                moves.push({
+                  from: { r, c },
+                  to: { r: r2, c },
+                  piece: piece.type,
+                  doublePawnPush: true
+                });
+              }
+            }
+
+            for (const dc of [-1, 1]) {
+              const nc = c + dc;
+              if (!inBounds(r1, nc)) continue;
+              const target = board[r1][nc];
+              if (target && target.color === enemy) {
+                if (r1 === promoRow) {
+                  for (const promo of ['q', 'r', 'b', 'n']) {
+                    moves.push({
+                      from: { r, c },
+                      to: { r: r1, c: nc },
+                      piece: piece.type,
+                      captured: target.type,
+                      promotion: promo
+                    });
+                  }
+                } else {
+                  moves.push({
+                    from: { r, c },
+                    to: { r: r1, c: nc },
+                    piece: piece.type,
+                    captured: target.type
+                  });
+                }
+              } else if (enPassant && enPassant.r === r1 && enPassant.c === nc) {
+                moves.push({
+                  from: { r, c },
+                  to: { r: r1, c: nc },
+                  piece: piece.type,
+                  captured: 'p',
+                  enPassant: true
+                });
+              }
+            }
+          } else if (piece.type === 'n') {
+            const jumps = [
+              [-2, -1], [-2, 1], [-1, -2], [-1, 2],
+              [1, -2], [1, 2], [2, -1], [2, 1]
+            ];
+            for (const [dr, dc] of jumps) {
+              const nr = r + dr;
+              const nc = c + dc;
+              if (!inBounds(nr, nc)) continue;
+              const target = board[nr][nc];
+              if (!target || target.color === enemy) {
+                moves.push({
+                  from: { r, c },
+                  to: { r: nr, c: nc },
+                  piece: piece.type,
+                  captured: target ? target.type : null
+                });
+              }
+            }
+          } else if (piece.type === 'b' || piece.type === 'r' || piece.type === 'q') {
+            const dirs = [];
+            if (piece.type === 'b' || piece.type === 'q') {
+              dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+            }
+            if (piece.type === 'r' || piece.type === 'q') {
+              dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+            }
+            for (const [dr, dc] of dirs) {
+              let nr = r + dr;
+              let nc = c + dc;
+              while (inBounds(nr, nc)) {
+                const target = board[nr][nc];
+                if (!target) {
+                  moves.push({ from: { r, c }, to: { r: nr, c: nc }, piece: piece.type });
+                } else {
+                  if (target.color === enemy) {
+                    moves.push({
+                      from: { r, c },
+                      to: { r: nr, c: nc },
+                      piece: piece.type,
+                      captured: target.type
+                    });
+                  }
+                  break;
+                }
+                nr += dr;
+                nc += dc;
+              }
+            }
+          } else if (piece.type === 'k') {
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) {
+                if (dr === 0 && dc === 0) continue;
+                const nr = r + dr;
+                const nc = c + dc;
+                if (!inBounds(nr, nc)) continue;
+                const target = board[nr][nc];
+                if (!target || target.color === enemy) {
+                  moves.push({
+                    from: { r, c },
+                    to: { r: nr, c: nc },
+                    piece: piece.type,
+                    captured: target ? target.type : null
+                  });
+                }
+              }
+            }
+
+            const homeRow = turn === 'w' ? 7 : 0;
+            if (r === homeRow && c === 4 && !isInCheck(board, turn)) {
+              const canK = turn === 'w' ? castling.wK : castling.bK;
+              const canQ = turn === 'w' ? castling.wQ : castling.bQ;
+
+              if (canK && !board[homeRow][5] && !board[homeRow][6]) {
+                const rook = board[homeRow][7];
+                if (rook && rook.color === turn && rook.type === 'r') {
+                  if (!isSquareAttacked(board, homeRow, 5, enemy) && !isSquareAttacked(board, homeRow, 6, enemy)) {
+                    moves.push({
+                      from: { r: homeRow, c: 4 },
+                      to: { r: homeRow, c: 6 },
+                      piece: 'k',
+                      castle: 'K'
+                    });
+                  }
+                }
+              }
+
+              if (canQ && !board[homeRow][3] && !board[homeRow][2] && !board[homeRow][1]) {
+                const rook = board[homeRow][0];
+                if (rook && rook.color === turn && rook.type === 'r') {
+                  if (!isSquareAttacked(board, homeRow, 3, enemy) && !isSquareAttacked(board, homeRow, 2, enemy)) {
+                    moves.push({
+                      from: { r: homeRow, c: 4 },
+                      to: { r: homeRow, c: 2 },
+                      piece: 'k',
+                      castle: 'Q'
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      return moves;
+    }
+
+    function applyMoveToState(state, move) {
+      const next = cloneState(state);
+      const { board, turn } = next;
+      const moverPiece = board[move.from.r][move.from.c];
+      const enemy = turn === 'w' ? 'b' : 'w';
+
+      if (move.enPassant) {
+        const capRow = turn === 'w' ? move.to.r + 1 : move.to.r - 1;
+        const capPiece = board[capRow][move.to.c];
+        if (capPiece) {
+          next.captured[turn].push(capPiece);
+        }
+        board[capRow][move.to.c] = null;
+      } else if (board[move.to.r][move.to.c]) {
+        next.captured[turn].push({ ...board[move.to.r][move.to.c] });
+      }
+
+      board[move.to.r][move.to.c] = moverPiece
+        ? { type: move.promotion || moverPiece.type, color: moverPiece.color }
+        : null;
+      board[move.from.r][move.from.c] = null;
+
+      if (move.castle) {
+        const homeRow = turn === 'w' ? 7 : 0;
+        if (move.castle === 'K') {
+          board[homeRow][5] = board[homeRow][7];
+          board[homeRow][7] = null;
+        } else if (move.castle === 'Q') {
+          board[homeRow][3] = board[homeRow][0];
+          board[homeRow][0] = null;
+        }
+      }
+
+      if (moverPiece?.type === 'k') {
+        if (turn === 'w') { next.castling.wK = false; next.castling.wQ = false; }
+        else { next.castling.bK = false; next.castling.bQ = false; }
+      }
+      if (move.from.r === 7 && move.from.c === 7 || move.to.r === 7 && move.to.c === 7) next.castling.wK = false;
+      if (move.from.r === 7 && move.from.c === 0 || move.to.r === 7 && move.to.c === 0) next.castling.wQ = false;
+      if (move.from.r === 0 && move.from.c === 7 || move.to.r === 0 && move.to.c === 7) next.castling.bK = false;
+      if (move.from.r === 0 && move.from.c === 0 || move.to.r === 0 && move.to.c === 0) next.castling.bQ = false;
+
+      if (move.doublePawnPush) {
+        next.enPassant = {
+          r: turn === 'w' ? move.from.r - 1 : move.from.r + 1,
+          c: move.from.c
+        };
+      } else {
+        next.enPassant = null;
+      }
+
+      if (moverPiece?.type === 'p' || move.captured) {
+        next.halfMoveClock = 0;
+      } else {
+        next.halfMoveClock += 1;
+      }
+
+      if (turn === 'b') {
+        next.fullMoveNumber += 1;
+      }
+      next.turn = enemy;
+      return next;
+    }
+
+    function getLegalMoves(state, filterR = null, filterC = null) {
+      const pseudo = generatePseudoLegalMoves(state, filterR, filterC);
+      const legal = [];
+      const mover = state.turn;
+      const enemy = mover === 'w' ? 'b' : 'w';
+      const homeRow = mover === 'w' ? 7 : 0;
+
+      // getLegalMoves 內改用輕量棋盤複製檢查自家王是否被將軍，避免深層搜尋時重複 cloneState 與複製 captured
+      for (const m of pseudo) {
+        const b = state.board.map(row => row.map(cell => (cell ? { ...cell } : null)));
+        const piece = b[m.from.r][m.from.c];
+
+        if (m.enPassant) {
+          const capRow = mover === 'w' ? m.to.r + 1 : m.to.r - 1;
+          b[capRow][m.to.c] = null;
+        }
+
+        b[m.to.r][m.to.c] = piece
+          ? { type: m.promotion || piece.type, color: piece.color }
+          : null;
+        b[m.from.r][m.from.c] = null;
+
+        if (m.castle) {
+          if (m.castle === 'K') {
+            b[homeRow][5] = b[homeRow][7];
+            b[homeRow][7] = null;
+          } else if (m.castle === 'Q') {
+            b[homeRow][3] = b[homeRow][0];
+            b[homeRow][0] = null;
+          }
+        }
+
+        const kingPos = findKing(b, mover);
+        if (!kingPos || !isSquareAttacked(b, kingPos.r, kingPos.c, enemy)) {
+          legal.push(m);
+        }
+      }
+      return legal;
+    }
+
+    function isSameMove(a, b) {
+      if (!a || !b) return false;
+      return (
+        a.from.r === b.from.r &&
+        a.from.c === b.from.c &&
+        a.to.r === b.to.r &&
+        a.to.c === b.to.c &&
+        (a.promotion || null) === (b.promotion || null)
+      );
+    }
+
+    function squareToAlg(r, c) {
+      return `${FILES[c]}${8 - r}`;
+    }
+
+    function moveToSan(state, move, allLegalMoves = null) {
+      const piece = state.board[move.from.r][move.from.c];
+      if (!piece) return '??';
+      if (move.castle === 'K') return 'O-O';
+      if (move.castle === 'Q') return 'O-O-O';
+
+      const legalList = allLegalMoves || getLegalMoves(state);
+      const isCapture = Boolean(move.captured || move.enPassant);
+      let san = '';
+
+      if (piece.type === 'p') {
+        if (isCapture) {
+          san += `${FILES[move.from.c]}x`;
+        }
+        san += squareToAlg(move.to.r, move.to.c);
+        if (move.promotion) {
+          san += `=${move.promotion.toUpperCase()}`;
+        }
+      } else {
+        san += piece.type.toUpperCase();
+        const peers = legalList.filter(
+          m =>
+            m.piece === piece.type &&
+            m.to.r === move.to.r &&
+            m.to.c === move.to.c &&
+            (m.from.r !== move.from.r || m.from.c !== move.from.c)
+        );
+        if (peers.length > 0) {
+          const sameFile = peers.some(m => m.from.c === move.from.c);
+          const sameRank = peers.some(m => m.from.r === move.from.r);
+          if (!sameFile) {
+            san += FILES[move.from.c];
+          } else if (!sameRank) {
+            san += `${8 - move.from.r}`;
+          } else {
+            san += squareToAlg(move.from.r, move.from.c);
+          }
+        }
+        if (isCapture) san += 'x';
+        san += squareToAlg(move.to.r, move.to.c);
+      }
+
+      const after = applyMoveToState(state, move);
+      const enemy = state.turn === 'w' ? 'b' : 'w';
+      if (isInCheck(after.board, enemy)) {
+        const enemyLegal = getLegalMoves(after);
+        san += enemyLegal.length === 0 ? '#' : '+';
+      }
+      return san;
+    }
+
+    // =========================================================================
+    // 3. 棋局階段偵測與開/殘局局面評估函式（不依賴 fullMoveNumber）
+    // =========================================================================
+    function detectGameStage(board) {
+      let nonPawnMaterial = 0;
+      let minorOffBackRank = 0;
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (!p) continue;
+          if (p.type !== 'p' && p.type !== 'k') {
+            nonPawnMaterial += PIECE_VALUES[p.type];
+          }
+          if (p.type === 'n' || p.type === 'b') {
+            const homeRow = p.color === 'w' ? 7 : 0;
+            if (r !== homeRow) {
+              minorOffBackRank += 1;
+            }
+          }
+        }
+      }
+
+      if (nonPawnMaterial <= 1300) {
+        return { key: 'endgame', label: '殘局階段' };
+      }
+      if (nonPawnMaterial >= 2500 && minorOffBackRank <= 4) {
+        return { key: 'opening', label: '開局階段' };
+      }
+      return { key: 'middlegame', label: '中局階段' };
+    }
+
+    /**
+     * 從白棋視角評估盤面（正值代表白優，負值代表黑優，單位：分厘兵 cp）
+     */
+    function evaluateBoardWhitePerspective(board, state = null) {
+      const stage = detectGameStage(board);
+      let score = 0;
+      let materialDiffWhite = 0; // 正值代表白方子力領先，負值代表黑方子力領先
+      let wKing = null;
+      let bKing = null;
+      let queensOnBoard = 0;
+
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = board[r][c];
+          if (!p) continue;
+          if (p.type === 'k') {
+            if (p.color === 'w') wKing = { r, c };
+            else bKing = { r, c };
+          } else {
+            const val = PIECE_VALUES[p.type];
+            materialDiffWhite += p.color === 'w' ? val : -val;
+            if (p.type === 'q') queensOnBoard += 1;
+          }
+
+          const base = PIECE_VALUES[p.type];
+          let pstVal = 0;
+          if (p.type === 'k' && stage.key === 'endgame') {
+            pstVal = p.color === 'w' ? PST_END_KING[r][c] : PST_END_KING[7 - r][c];
+          } else {
+            const table = PST_MID[p.type];
+            pstVal = p.color === 'w' ? table[r][c] : table[7 - r][c];
+          }
+
+          let extra = 0;
+
+          // 開局階段：鼓勵輕子出動與中心控制（不依賴 fullMoveNumber）
+          if (stage.key === 'opening') {
+            if (p.type === 'n' || p.type === 'b') {
+              const homeRow = p.color === 'w' ? 7 : 0;
+              if (r !== homeRow) extra += 14;
+            }
+            if ((r === 3 || r === 4) && (c === 3 || c === 4)) {
+              extra += 12;
+            }
+          }
+
+          // 殘局階段：鼓勵兵推進與車佔據第 7/2 橫列
+          if (stage.key === 'endgame') {
+            if (p.type === 'p') {
+              const adv = p.color === 'w' ? (6 - r) : (r - 1);
+              if (adv > 0) extra += adv * adv * 4;
+            }
+            if (p.type === 'r') {
+              const seventhRow = p.color === 'w' ? 1 : 6;
+              if (r === seventhRow) extra += 22;
+            }
+          }
+
+          const totalPieceScore = base + pstVal + extra;
+          score += p.color === 'w' ? totalPieceScore : -totalPieceScore;
+        }
+      }
+
+      // 殘局國王靠攏：只獎勵子力領先的一方（白領先加分、黑領先扣分）
+      if (stage.key === 'endgame' && wKing && bKing && materialDiffWhite !== 0) {
+        const manhattan = Math.abs(wKing.r - bKing.r) + Math.abs(wKing.c - bKing.c);
+        const kingProximityBonus = (14 - manhattan) * 3;
+        score += materialDiffWhite > 0 ? kingProximityBonus : -kingProximityBonus;
+      }
+
+      return score;
+    }
+
+    // =========================================================================
+    // 4. 支援深度、寧靜搜尋（Quiescence）與時間上限的 Alpha-Beta 搜尋引擎
+    // =========================================================================
+    function scoreMoveForOrdering(state, move) {
+      let s = 0;
+      if (move.captured) {
+        const victimVal = PIECE_VALUES[move.captured] || 100;
+        const attackerVal = PIECE_VALUES[move.piece] || 100;
+        s += 10 * victimVal - attackerVal;
+      }
+      if (move.promotion) {
+        s += PIECE_VALUES[move.promotion] || 800;
+      }
+      if (move.castle) {
+        s += 60;
+      }
+      if ((move.to.r === 3 || move.to.r === 4) && (move.to.c === 3 || move.to.c === 4)) {
+        s += 20;
+      }
+      return s;
+    }
+
+    /**
+     * 寧靜搜尋（Quiescence Search）：在葉節點只展開吃子與升變著法，避免戰術交換尚未結算就截斷
+     */
+    function quiescence(state, alpha, beta, maximizingWhite, ctx, qDepth = 0, maxQDepth = 6) {
+      ctx.nodes += 1;
+      if ((ctx.nodes & 255) === 0 && ctx.deadline !== null && performance.now() > ctx.deadline) {
+        ctx.timedOut = true;
+      }
+
+      const legalMoves = getLegalMoves(state);
+      const side = state.turn;
+      if (legalMoves.length === 0) {
+        if (isInCheck(state.board, side)) {
+          return side === 'w' ? -99999 - (maxQDepth - qDepth) * 100 : 99999 + (maxQDepth - qDepth) * 100;
+        }
+        return 0;
+      }
+
+      const standPat = evaluateBoardWhitePerspective(state.board, state);
+      if (qDepth >= maxQDepth || ctx.timedOut) {
+        return standPat;
+      }
+
+      if (maximizingWhite) {
+        if (standPat >= beta) return beta;
+        if (standPat > alpha) alpha = standPat;
+      } else {
+        if (standPat <= alpha) return alpha;
+        if (standPat < beta) beta = standPat;
+      }
+
+      // 只展開吃子與升變著法
+      const tacticalMoves = legalMoves.filter(m => Boolean(m.captured || m.enPassant || m.promotion));
+      if (tacticalMoves.length === 0) {
+        return standPat;
+      }
+
+      tacticalMoves.sort((a, b) => scoreMoveForOrdering(state, b) - scoreMoveForOrdering(state, a));
+
+      if (maximizingWhite) {
+        let best = standPat;
+        for (const m of tacticalMoves) {
+          const next = applyMoveToState(state, m);
+          const ev = quiescence(next, alpha, beta, false, ctx, qDepth + 1, maxQDepth);
+          if (ev > best) best = ev;
+          if (ev > alpha) alpha = ev;
+          if (beta <= alpha || ctx.timedOut) break;
+        }
+        return best;
+      } else {
+        let best = standPat;
+        for (const m of tacticalMoves) {
+          const next = applyMoveToState(state, m);
+          const ev = quiescence(next, alpha, beta, true, ctx, qDepth + 1, maxQDepth);
+          if (ev < best) best = ev;
+          if (ev < beta) beta = ev;
+          if (beta <= alpha || ctx.timedOut) break;
+        }
+        return best;
+      }
+    }
+
+    function alphaBeta(state, depth, alpha, beta, maximizingWhite, ctx) {
+      ctx.nodes += 1;
+      if ((ctx.nodes & 255) === 0 && ctx.deadline !== null && performance.now() > ctx.deadline) {
+        ctx.timedOut = true;
+      }
+
+      const legalMoves = getLegalMoves(state);
+      const side = state.turn;
+      if (legalMoves.length === 0) {
+        if (isInCheck(state.board, side)) {
+          return side === 'w' ? -99999 - depth * 100 : 99999 + depth * 100;
+        }
+        return 0;
+      }
+
+      if (state.halfMoveClock >= 100) {
+        return 0;
+      }
+
+      if (depth === 0 || ctx.timedOut) {
+        return quiescence(state, alpha, beta, maximizingWhite, ctx, 0, 6);
+      }
+
+      legalMoves.sort((a, b) => scoreMoveForOrdering(state, b) - scoreMoveForOrdering(state, a));
+
+      if (maximizingWhite) {
+        let maxEval = -Infinity;
+        for (const m of legalMoves) {
+          const next = applyMoveToState(state, m);
+          const ev = alphaBeta(next, depth - 1, alpha, beta, false, ctx);
+          if (ev > maxEval) maxEval = ev;
+          if (ev > alpha) alpha = ev;
+          if (beta <= alpha || ctx.timedOut) break;
+        }
+        return maxEval;
+      } else {
+        let minEval = Infinity;
+        for (const m of legalMoves) {
+          const next = applyMoveToState(state, m);
+          const ev = alphaBeta(next, depth - 1, alpha, beta, true, ctx);
+          if (ev < minEval) minEval = ev;
+          if (ev < beta) beta = ev;
+          if (beta <= alpha || ctx.timedOut) break;
+        }
+        return minEval;
+      }
+    }
+
+    /**
+     * 迭代加深搜尋最佳著法與白棋視角評估值
+     */
+    function findBestMoveWithEval(state, maxDepth = 3, timeLimitMs = 1200) {
+      const startTime = performance.now();
+      const legalMoves = getLegalMoves(state);
+      if (legalMoves.length === 0) {
+        return {
+          move: null,
+          evalCp: evaluateBoardWhitePerspective(state.board, state),
+          reachedDepth: 0,
+          elapsedMs: 0,
+          nodes: 0
+        };
+      }
+
+      const isWhite = state.turn === 'w';
+      const orderedRoot = [...legalMoves].sort((a, b) => scoreMoveForOrdering(state, b) - scoreMoveForOrdering(state, a));
+      const deadline = timeLimitMs >= 5000 ? null : startTime + timeLimitMs;
+
+      let bestMove = orderedRoot[0];
+      let bestScore = isWhite ? -Infinity : Infinity;
+      let reachedDepth = 0;
+      let totalNodes = 0;
+
+      for (let d = 1; d <= maxDepth; d++) {
+        const ctx = { nodes: 0, deadline, timedOut: false };
+        let currentBestMove = null;
+        let currentBestScore = isWhite ? -Infinity : Infinity;
+        let completedDepth = true;
+
+        const rootList = [bestMove, ...orderedRoot.filter(m => !isSameMove(m, bestMove))];
+
+        for (const m of rootList) {
+          const next = applyMoveToState(state, m);
+          const rootAlpha = isWhite && Number.isFinite(currentBestScore) ? currentBestScore : -Infinity;
+          const rootBeta = !isWhite && Number.isFinite(currentBestScore) ? currentBestScore : Infinity;
+          const ev = alphaBeta(next, d - 1, rootAlpha, rootBeta, next.turn === 'w', ctx);
+          totalNodes += ctx.nodes;
+
+          if (ctx.timedOut && d > 1) {
+            completedDepth = false;
+            break;
+          }
+
+          if (isWhite) {
+            if (ev > currentBestScore) {
+              currentBestScore = ev;
+              currentBestMove = m;
+            }
+          } else {
+            if (ev < currentBestScore) {
+              currentBestScore = ev;
+              currentBestMove = m;
+            }
+          }
+        }
+
+        if (currentBestMove && (completedDepth || d === 1)) {
+          bestMove = currentBestMove;
+          bestScore = currentBestScore;
+          reachedDepth = d;
+        }
+
+        if (ctx.timedOut || (deadline !== null && performance.now() >= deadline)) {
+          break;
+        }
+      }
+
+      return {
+        move: bestMove,
+        evalCp: Number.isFinite(bestScore) ? bestScore : evaluateBoardWhitePerspective(state.board, state),
+        reachedDepth,
+        elapsedMs: Math.round(performance.now() - startTime),
+        nodes: totalNodes
+      };
+    }
+
+    // =========================================================================
+    // 5. 逐著品質分類、失誤替代原因與 PGN 解析
+    // =========================================================================
+    function isSacrificeMove(stateBefore, stateAfter, move) {
+      const mover = stateBefore.turn;
+      const enemy = mover === 'w' ? 'b' : 'w';
+      const movedPiece = stateBefore.board[move.from.r][move.from.c];
+      if (!movedPiece || movedPiece.type === 'k' || movedPiece.type === 'p') return false;
+
+      const movedVal = PIECE_VALUES[movedPiece.type] || 0;
+      const capVal = move.enPassant
+        ? PIECE_VALUES.p
+        : move.captured
+        ? PIECE_VALUES[move.captured] || 0
+        : 0;
+
+      const netPieceCost = movedVal - capVal;
+      const attackedAfter = isSquareAttacked(stateAfter.board, move.to.r, move.to.c, enemy);
+      return netPieceCost >= 250 && attackedAfter;
+    }
+
+    function evaluateAfterBestDefense(stateAfter, mover, fallbackAfterCp) {
+      const isWhiteMover = mover === 'w';
+      const oppRes = findBestMoveWithEval(stateAfter, 2, 180);
+      if (!oppRes || !oppRes.move) {
+        return isWhiteMover ? fallbackAfterCp : -fallbackAfterCp;
+      }
+      const afterOppState = applyMoveToState(stateAfter, oppRes.move);
+      const cpAfterOpp = evaluateBoardWhitePerspective(afterOppState.board, afterOppState);
+      return isWhiteMover ? cpAfterOpp : -cpAfterOpp;
+    }
+
+    function classifyMoveQuality(stateBefore, stateAfter, mover, playedMove, lossCp, gainFromMoverSideCp, afterMoverSideCp) {
+      const sacrifice = isSacrificeMove(stateBefore, stateAfter, playedMove);
+      const defendedSideCp = evaluateAfterBestDefense(stateAfter, mover, afterMoverSideCp);
+
+      if (
+        sacrifice &&
+        lossCp <= 10 &&
+        defendedSideCp >= 50 &&
+        afterMoverSideCp >= 120 &&
+        gainFromMoverSideCp >= 80
+      ) {
+        return {
+          key: 'brilliant',
+          symbol: '!!',
+          label: 'Brilliant (!!)',
+          badgeClass: 'bg-cyan-500/20 text-cyan-300 border border-cyan-400/40',
+          canvasBg: '#06b6d4',
+          canvasFg: '#ffffff'
+        };
+      }
+      if (lossCp <= 12) {
+        return {
+          key: 'best',
+          symbol: '★',
+          label: 'Best',
+          badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40',
+          canvasBg: '#10b981',
+          canvasFg: '#ffffff'
+        };
+      }
+      if (lossCp <= 15 && afterMoverSideCp >= 80 && gainFromMoverSideCp >= 160) {
+        return {
+          key: 'great',
+          symbol: '!',
+          label: 'Great (!)',
+          badgeClass: 'bg-sky-500/20 text-sky-300 border border-sky-400/40',
+          canvasBg: '#0ea5e9',
+          canvasFg: '#ffffff'
+        };
+      }
+      if (lossCp <= 75) {
+        return {
+          key: 'good',
+          symbol: '✓',
+          label: 'Good',
+          badgeClass: 'bg-teal-500/15 text-teal-200 border border-teal-400/30',
+          canvasBg: '#14b8a6',
+          canvasFg: '#ffffff'
+        };
+      }
+      if (lossCp <= 150) {
+        return {
+          key: 'inaccuracy',
+          symbol: '?!',
+          label: 'Inaccuracy (?!)',
+          badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-400/40',
+          canvasBg: '#f59e0b',
+          canvasFg: '#0f172a'
+        };
+      }
+      if (lossCp <= 300) {
+        return {
+          key: 'mistake',
+          symbol: '?',
+          label: 'Mistake (?)',
+          badgeClass: 'bg-orange-500/20 text-orange-300 border border-orange-400/40',
+          canvasBg: '#f97316',
+          canvasFg: '#ffffff'
+        };
+      }
+      return {
+        key: 'blunder',
+        symbol: '??',
+        label: 'Blunder (??)',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border border-rose-400/40',
+        canvasBg: '#f43f5e',
+        canvasFg: '#ffffff'
+      };
+    }
+
+    /**
+     * 產生具體的替代著法原因說明（尤其針對 Inaccuracy、Mistake 與 Blunder）
+     */
+    function buildMoveExplanation(rec) {
+      const { mover, san, bestMove, bestMoveSan, quality, stateBefore, evalBeforeCp, evalAfterCp, bestEvalCp } = rec;
+      const sideName = mover === 'w' ? '白方' : '黑方';
+      const lossVal = typeof quality?.loss === 'number' && Number.isFinite(quality.loss) ? quality.loss : 0;
+      const lossText = lossVal.toFixed(1);
+
+      if (!bestMove || isSameMove(rec.move, bestMove) || lossVal < 2) {
+        return `${sideName}走出 ${san}（${quality?.label || 'Best'}），符合目前局面評估與子力發展方向。`;
+      }
+
+      const reasons = [];
+      const fromSq = squareToAlg(bestMove.from.r, bestMove.from.c);
+      const toSq = squareToAlg(bestMove.to.r, bestMove.to.c);
+      const stage = detectGameStage(stateBefore.board);
+
+      if (bestMove.castle) {
+        reasons.push('能迅速完成王車易位並將國王藏入安全角落，同時讓車參與中央或開放線');
+      } else if (bestMove.promotion) {
+        reasons.push(`能直接推進兵升變為 ${bestMove.promotion.toUpperCase()}，建立決定性子力優勢`);
+      } else if (bestMove.captured || bestMove.enPassant) {
+        const capName = PIECE_NAMES_ZH[bestMove.captured] || '棋子';
+        reasons.push(`可直接吃掉${capName}（${toSq}）並改變子力平衡`);
+      }
+
+      if ((bestMove.to.r === 3 || bestMove.to.r === 4) && (bestMove.to.c === 3 || bestMove.to.c === 4)) {
+        reasons.push(`搶佔或鞏固中心格 ${toSq}，提升棋子控制範圍`);
+      }
+
+      if (stage.key === 'opening' && (bestMove.piece === 'n' || bestMove.piece === 'b')) {
+        reasons.push(`符合開局原則，讓 ${fromSq} 的輕子有效出動並掌握關鍵斜線／路線`);
+      } else if (stage.key === 'endgame' && bestMove.piece === 'k') {
+        reasons.push(`在殘局階段讓國王積極向前靠攏，支援兵推進或限制敵王活動空間`);
+      }
+
+      const actualGain = mover === 'w' ? (evalAfterCp - evalBeforeCp) : (evalBeforeCp - evalAfterCp);
+      const bestGain = mover === 'w' ? (bestEvalCp - evalBeforeCp) : (evalBeforeCp - bestEvalCp);
+      if (bestGain - actualGain >= 150 && !rec.move.captured) {
+        reasons.push(`相比實際走法 ${san}，此著能避免子力受損或把握更高的戰術收益`);
+      }
+
+      if (reasons.length === 0) {
+        reasons.push(`能維持更穩固的子力協調與攻守平衡，形勢評估優於實際走法 ${san}`);
+      }
+
+      const prefix =
+        quality.key === 'inaccuracy'
+          ? `${san} 屬於「Inaccuracy (?!)」（勝率損失約 ${lossText}%）。建議改走 ${bestMoveSan}：`
+          : quality.key === 'mistake' || quality.key === 'blunder'
+          ? `${san} 屬於「${quality.label}」（勝率損失約 ${lossText}%）。建議改走 ${bestMoveSan}：`
+          : `${san} 與最佳著法 ${bestMoveSan} 勝率差距約 ${lossText}%。建議走 ${bestMoveSan}：`;
+
+      return `${prefix}${reasons.join('；')}。`;
+    }
+
+    const PIECE_NAMES_ZH = {
+      p: '兵',
+      n: '馬',
+      b: '象',
+      r: '車',
+      q: '后',
+      k: '王'
+    };
+
+    /**
+     * 將遊戲狀態轉換為標準 FEN 字串
+     */
+    function stateToFen(state) {
+      const rows = [];
+      for (let r = 0; r < 8; r++) {
+        let rowStr = '';
+        let emptyCount = 0;
+        for (let c = 0; c < 8; c++) {
+          const piece = state.board[r][c];
+          if (!piece) {
+            emptyCount += 1;
+          } else {
+            if (emptyCount > 0) {
+              rowStr += String(emptyCount);
+              emptyCount = 0;
+            }
+            const ch = piece.color === 'w' ? piece.type.toUpperCase() : piece.type.toLowerCase();
+            rowStr += ch;
+          }
+        }
+        if (emptyCount > 0) {
+          rowStr += String(emptyCount);
+        }
+        rows.push(rowStr);
+      }
+
+      const turnStr = state.turn === 'b' ? 'b' : 'w';
+      let castlingStr = '';
+      if (state.castling?.wK) castlingStr += 'K';
+      if (state.castling?.wQ) castlingStr += 'Q';
+      if (state.castling?.bK) castlingStr += 'k';
+      if (state.castling?.bQ) castlingStr += 'q';
+      if (!castlingStr) castlingStr = '-';
+
+      let epStr = '-';
+      if (state.enPassant && inBounds(state.enPassant.r, state.enPassant.c)) {
+        epStr = squareToAlg(state.enPassant.r, state.enPassant.c);
+      }
+
+      const halfMove = Math.max(0, Number.parseInt(state.halfMoveClock, 10) || 0);
+      const fullMove = Math.max(1, Number.parseInt(state.fullMoveNumber, 10) || 1);
+
+      return `${rows.join('/')} ${turnStr} ${castlingStr} ${epStr} ${halfMove} ${fullMove}`;
+    }
+
+    /**
+     * 將 UCI 著法字串（如 e2e4、e7e8q）轉回合法的 move 物件
+     */
+    function uciToMove(state, uciStr) {
+      if (!uciStr || typeof uciStr !== 'string') return null;
+      const trimmed = uciStr.trim().toLowerCase();
+      if (trimmed.length < 4 || trimmed === '(none)') return null;
+
+      const fromC = FILES.indexOf(trimmed[0]);
+      const fromRank = Number(trimmed[1]);
+      const toC = FILES.indexOf(trimmed[2]);
+      const toRank = Number(trimmed[3]);
+      if (fromC < 0 || toC < 0 || !(fromRank >= 1 && fromRank <= 8) || !(toRank >= 1 && toRank <= 8)) {
+        return null;
+      }
+
+      const fromR = 8 - fromRank;
+      const toR = 8 - toRank;
+      const promo = trimmed.length >= 5 ? trimmed[4] : null;
+
+      const legalMoves = getLegalMoves(state);
+      return (
+        legalMoves.find(
+          m =>
+            m.from.r === fromR &&
+            m.from.c === fromC &&
+            m.to.r === toR &&
+            m.to.c === toC &&
+            (promo ? (m.promotion || null) === promo : true)
+        ) ||
+        legalMoves.find(
+          m => m.from.r === fromR && m.from.c === fromC && m.to.r === toR && m.to.c === toC
+        ) ||
+        null
+      );
+    }
+
+    /**
+     * 依分厘兵 cp 計算勝率（0 ~ 100），mate 則先換算為 ±1000 cp
+     */
+    function cpToWinPercent(cp, mate = null) {
+      let effectiveCp = cp;
+      if (typeof mate === 'number' && Number.isFinite(mate) && mate !== 0) {
+        effectiveCp = mate > 0 ? 1000 : -1000;
+      }
+      const clamped = Math.max(-1200, Math.min(1200, effectiveCp || 0));
+      return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clamped)) - 1);
+    }
+
+    /**
+     * 依走子方勝率損失分級（<2 Best、<5 Good、<10 Inaccuracy、<20 Mistake，其餘 Blunder）
+     */
+    function classifyMoveByWinLoss(winLossPct) {
+      const loss = Math.max(0, Number.isFinite(winLossPct) ? winLossPct : 0);
+      if (loss < 2) {
+        return {
+          key: 'best',
+          symbol: '★',
+          label: 'Best',
+          badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40',
+          canvasBg: '#10b981',
+          canvasFg: '#ffffff',
+          loss
+        };
+      }
+      if (loss < 5) {
+        return {
+          key: 'good',
+          symbol: '✓',
+          label: 'Good',
+          badgeClass: 'bg-teal-500/15 text-teal-200 border border-teal-400/30',
+          canvasBg: '#14b8a6',
+          canvasFg: '#ffffff',
+          loss
+        };
+      }
+      if (loss < 10) {
+        return {
+          key: 'inaccuracy',
+          symbol: '?!',
+          label: 'Inaccuracy (?!)',
+          badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-400/40',
+          canvasBg: '#f59e0b',
+          canvasFg: '#0f172a',
+          loss
+        };
+      }
+      if (loss < 20) {
+        return {
+          key: 'mistake',
+          symbol: '?',
+          label: 'Mistake (?)',
+          badgeClass: 'bg-orange-500/20 text-orange-300 border border-orange-400/40',
+          canvasBg: '#f97316',
+          canvasFg: '#ffffff',
+          loss
+        };
+      }
+      return {
+        key: 'blunder',
+        symbol: '??',
+        label: 'Blunder (??)',
+        badgeClass: 'bg-rose-500/20 text-rose-300 border border-rose-400/40',
+        canvasBg: '#f43f5e',
+        canvasFg: '#ffffff',
+        loss
+      };
+    }
+
+    // Stockfish 覆盤引擎單例與快取
+    const stockfishReviewEngine = {
+      worker: null,
+      blobUrl: null,
+      wasmBlobUrl: null,
+      initPromise: null,
+      queue: Promise.resolve(),
+      fenCache: new Map(),
+      activeTask: null,
+      cancelled: false,
+      engineName: 'Stockfish 19 Lite WASM',
+      lastStopPromise: Promise.resolve()
+    };
+
+    function resolveStockfishAssetUrl(fileName) {
+      try {
+        return new URL(`stockfish/${fileName}`, window.location.href).href;
+      } catch (_) {
+        return `stockfish/${fileName}`;
+      }
+    }
+
+    async function ensureStockfishReady(timeoutMs = 15000) {
+      if (stockfishReviewEngine.worker) return stockfishReviewEngine.worker;
+      if (stockfishReviewEngine.initPromise) return stockfishReviewEngine.initPromise;
+
+      stockfishReviewEngine.initPromise = (async () => {
+        const jsUrl = resolveStockfishAssetUrl('stockfish-19-lite-single.js');
+        const wasmUrl = resolveStockfishAssetUrl('stockfish-19-lite-single.wasm');
+
+        let jsBlobUrl = null;
+        let wasmBlobUrl = null;
+        let worker = null;
+
+        try {
+          const [jsResp, wasmResp] = await Promise.all([fetch(jsUrl), fetch(wasmUrl)]);
+          if (!jsResp.ok) {
+            throw new Error(`無法載入 Stockfish 腳本（HTTP ${jsResp.status}）`);
+          }
+          if (!wasmResp.ok) {
+            throw new Error(`無法載入 Stockfish WASM（HTTP ${wasmResp.status}）`);
+          }
+
+          const [jsText, wasmBuffer] = await Promise.all([jsResp.text(), wasmResp.arrayBuffer()]);
+          const jsBlob = new Blob([jsText], { type: 'application/javascript' });
+          const wasmBlob = new Blob([wasmBuffer], { type: 'application/wasm' });
+
+          jsBlobUrl = URL.createObjectURL(jsBlob);
+          wasmBlobUrl = URL.createObjectURL(wasmBlob);
+
+          const workerUrl = `${jsBlobUrl}#${encodeURIComponent(wasmBlobUrl)}`;
+          worker = new Worker(workerUrl);
+
+          let detectedEngineName = 'Stockfish 19 Lite WASM';
+
+          await new Promise((resolve, reject) => {
+            let settled = false;
+            const timer = setTimeout(() => {
+              if (!settled) {
+                settled = true;
+                try { worker.terminate(); } catch (_) {}
+                reject(new Error('Stockfish 初始化逾時（15 秒）'));
+              }
+            }, timeoutMs);
+
+            const onMessage = e => {
+              const line = typeof e.data === 'string' ? e.data : (e.data && e.data.toString ? e.data.toString() : '');
+              if (line.startsWith('id name ')) {
+                const namePart = line.replace(/^id name\s+/i, '').trim();
+                if (namePart) detectedEngineName = namePart;
+              }
+              if (line.includes('readyok')) {
+                if (!settled) {
+                  settled = true;
+                  clearTimeout(timer);
+                  worker.removeEventListener('message', onMessage);
+                  worker.removeEventListener('error', onError);
+                  resolve();
+                }
+              }
+            };
+
+            const onError = err => {
+              if (!settled) {
+                settled = true;
+                clearTimeout(timer);
+                worker.removeEventListener('message', onMessage);
+                worker.removeEventListener('error', onError);
+                reject(err || new Error('Stockfish Worker 啟動失敗'));
+              }
+            };
+
+            worker.addEventListener('message', onMessage);
+            worker.addEventListener('error', onError);
+            worker.postMessage('uci');
+            worker.postMessage('isready');
+          });
+
+          stockfishReviewEngine.worker = worker;
+          stockfishReviewEngine.blobUrl = jsBlobUrl;
+          stockfishReviewEngine.wasmBlobUrl = wasmBlobUrl;
+          stockfishReviewEngine.engineName = detectedEngineName;
+          console.log(`Stockfish 已就緒：${detectedEngineName}`);
+          return worker;
+        } catch (err) {
+          console.error('Stockfish 初始化失敗：', err);
+          if (typeof showToast === 'function') {
+            showToast(`Stockfish 載入失敗：${err && err.message ? err.message : String(err)}`, 'error');
+          }
+          if (worker) {
+            try { worker.terminate(); } catch (_) {}
+          }
+          if (jsBlobUrl) {
+            try { URL.revokeObjectURL(jsBlobUrl); } catch (_) {}
+          }
+          if (wasmBlobUrl) {
+            try { URL.revokeObjectURL(wasmBlobUrl); } catch (_) {}
+          }
+          stockfishReviewEngine.initPromise = null;
+          stockfishReviewEngine.worker = null;
+          stockfishReviewEngine.blobUrl = null;
+          stockfishReviewEngine.wasmBlobUrl = null;
+          throw err;
+        }
+      })();
+
+      return stockfishReviewEngine.initPromise;
+    }
+
+    function parseStockfishScoreLine(line, fenTurn) {
+      if (typeof line !== 'string' || !line.startsWith('info ') || !line.includes(' score ')) {
+        return null;
+      }
+      const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
+      if (!scoreMatch) return null;
+      const type = scoreMatch[1];
+      const val = Number.parseInt(scoreMatch[2], 10);
+      if (!Number.isFinite(val)) return null;
+
+      // UCI score 為「行棋方視角」，統一轉成白棋視角
+      const sideSign = fenTurn === 'b' ? -1 : 1;
+      if (type === 'cp') {
+        return {
+          cp: val * sideSign,
+          mate: null
+        };
+      }
+      const mateWhite = val * sideSign;
+      const mateCp = val > 0 ? 1000 * sideSign : -1000 * sideSign;
+      return {
+        cp: mateCp,
+        mate: mateWhite
+      };
+    }
+
+    /**
+     * 送出 stop 並等待引擎確認停止（收到 bestmove 或逾時），避免舊搜尋晚到結果錯位
+     */
+    function waitUntilEngineStopped(worker, maxWaitMs = 1500) {
+      if (!worker) return Promise.resolve();
+      const stopTask = new Promise(resolve => {
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          worker.removeEventListener('message', onMsg);
+          resolve();
+        };
+        const timer = setTimeout(finish, maxWaitMs);
+        const onMsg = e => {
+          const line = typeof e.data === 'string' ? e.data : (e.data && e.data.toString ? e.data.toString() : '');
+          if (line.startsWith('bestmove ')) {
+            finish();
+          }
+        };
+        worker.addEventListener('message', onMsg);
+        try {
+          worker.postMessage('stop');
+        } catch (_) {
+          finish();
+        }
+      });
+      stockfishReviewEngine.lastStopPromise = stopTask;
+      return stopTask;
+    }
+
+    async function analyzeFenWithStockfish(fen, depth = 12, timeoutMs = 15000) {
+      const cacheKey = `${fen}||d=${depth}`;
+      if (stockfishReviewEngine.fenCache.has(cacheKey)) {
+        return stockfishReviewEngine.fenCache.get(cacheKey);
+      }
+
+      const parts = fen.trim().split(/\s+/);
+      const fenTurn = parts[1] === 'b' ? 'b' : 'w';
+
+      const worker = await ensureStockfishReady(timeoutMs);
+
+      const runTask = async () => {
+        if (stockfishReviewEngine.activeTask) {
+          await waitUntilEngineStopped(worker);
+        } else {
+          await stockfishReviewEngine.lastStopPromise;
+        }
+
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          let latestScore = { cp: 0, mate: null };
+
+          const cleanup = () => {
+            clearTimeout(timer);
+            worker.removeEventListener('message', onMessage);
+            worker.removeEventListener('error', onError);
+            if (stockfishReviewEngine.activeTask && stockfishReviewEngine.activeTask._id === taskId) {
+              stockfishReviewEngine.activeTask = null;
+            }
+          };
+
+          const taskId = Symbol('sfTask');
+
+          const timer = setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              cleanup();
+              void waitUntilEngineStopped(worker);
+              reject(new Error('Stockfish 分析逾時（15 秒）'));
+            }
+          }, timeoutMs);
+
+          const onMessage = e => {
+            const line = typeof e.data === 'string' ? e.data : (e.data && e.data.toString ? e.data.toString() : '');
+            if (!line) return;
+
+            const parsedScore = parseStockfishScoreLine(line, fenTurn);
+            if (parsedScore) {
+              latestScore = parsedScore;
+            }
+
+            if (line.startsWith('bestmove ')) {
+              if (!settled) {
+                settled = true;
+                cleanup();
+                const partsLine = line.trim().split(/\s+/);
+                const bestMoveUci = partsLine[1] && partsLine[1] !== '(none)' ? partsLine[1] : null;
+                const result = {
+                  cp: latestScore.cp,
+                  mate: latestScore.mate,
+                  bestMoveUci
+                };
+                stockfishReviewEngine.fenCache.set(cacheKey, result);
+                resolve(result);
+              }
+            }
+          };
+
+          const onError = err => {
+            if (!settled) {
+              settled = true;
+              cleanup();
+              reject(new Error(err.message || 'Stockfish 執行發生錯誤'));
+            }
+          };
+
+          stockfishReviewEngine.activeTask = {
+            _id: taskId,
+            cancel: () => {
+              if (!settled) {
+                settled = true;
+                cleanup();
+                void waitUntilEngineStopped(worker);
+                reject(new Error('CANCELLED'));
+              }
+            }
+          };
+
+          worker.addEventListener('message', onMessage);
+          worker.addEventListener('error', onError);
+          worker.postMessage(`position fen ${fen}`);
+          worker.postMessage(`go depth ${depth}`);
+        });
+      };
+
+      const taskPromise = stockfishReviewEngine.queue.then(runTask, runTask);
+      stockfishReviewEngine.queue = taskPromise.catch(() => {});
+      return taskPromise;
+    }
+
+    function cancelStockfishReviewAnalysis() {
+      stockfishReviewEngine.cancelled = true;
+      if (stockfishReviewEngine.activeTask && typeof stockfishReviewEngine.activeTask.cancel === 'function') {
+        stockfishReviewEngine.activeTask.cancel();
+      } else if (stockfishReviewEngine.worker) {
+        void waitUntilEngineStopped(stockfishReviewEngine.worker);
+      }
+    }
+
+    function analyzeSingleHistoryRecord(rec) {
+      const searchDepth = Math.max(2, Math.min(4, app.aiDepth || 3));
+      const perMoveBudget = Math.min(450, Math.max(150, Math.floor((app.aiTimeLimitMs || 1200) / 3)));
+
+      let bestMove = null;
+      let bestMoveSan = '無';
+      let bestEvalCp = rec.evalBeforeCp;
+
+      try {
+        const bestRes = findBestMoveWithEval(rec.stateBefore, searchDepth, perMoveBudget);
+        if (bestRes && bestRes.move) {
+          bestMove = bestRes.move;
+          bestMoveSan = moveToSan(rec.stateBefore, bestMove);
+          bestEvalCp = bestRes.evalCp;
+        }
+      } catch (err) {
+        bestMove = null;
+        bestMoveSan = '無';
+        bestEvalCp = rec.evalBeforeCp;
+      }
+
+      let actualSideVal;
+      let bestSideVal;
+      try {
+        const afterDepth = Math.max(1, searchDepth - 1);
+        const afterRes = findBestMoveWithEval(rec.stateAfter, afterDepth, perMoveBudget);
+        const rawAfterCp = afterRes && typeof afterRes.evalCp === 'number' && Number.isFinite(afterRes.evalCp)
+          ? afterRes.evalCp
+          : rec.evalAfterCp;
+        actualSideVal = rec.mover === 'w' ? rawAfterCp : -rawAfterCp;
+        bestSideVal = rec.mover === 'w' ? bestEvalCp : -bestEvalCp;
+      } catch (err) {
+        actualSideVal = rec.mover === 'w' ? rec.evalAfterCp : -rec.evalAfterCp;
+        bestSideVal = rec.mover === 'w' ? bestEvalCp : -bestEvalCp;
+      }
+
+      const rawLoss = bestSideVal - actualSideVal;
+      const isBestPlayed = bestMove && isSameMove(rec.move, bestMove);
+      const isCheckmateMove = Boolean(rec.san && rec.san.endsWith('#'));
+      const lossCp = (isBestPlayed || isCheckmateMove) ? 0 : Math.max(0, Math.round(rawLoss));
+      const gainFromMoverSideCp = actualSideVal - (rec.mover === 'w' ? rec.evalBeforeCp : -rec.evalBeforeCp);
+      const afterMoverSideCp = actualSideVal;
+
+      const quality = classifyMoveQuality(
+        rec.stateBefore,
+        rec.stateAfter,
+        rec.mover,
+        rec.move,
+        lossCp,
+        gainFromMoverSideCp,
+        afterMoverSideCp
+      );
+      quality.loss = lossCp;
+
+      rec.bestMove = bestMove;
+      rec.bestMoveSan = bestMoveSan;
+      rec.bestEvalCp = bestEvalCp;
+      rec.quality = quality;
+      rec.explanation = buildMoveExplanation(rec);
+    }
+
+    function analyzeHistoryMoves() {
+      for (let i = 0; i < app.history.length; i++) {
+        analyzeSingleHistoryRecord(app.history[i]);
+      }
+    }
+
+    let analysisWorker = null;
+    let analysisWorkerUrl = null;
+    let workerReqSeq = 0;
+    const pendingWorkerTasks = new Map();
+
+    function createEngineWorker() {
+      if (analysisWorker) return analysisWorker;
+      const fnNames = [
+        'inBounds',
+        'findKing',
+        'isSquareAttacked',
+        'isInCheck',
+        'generatePseudoLegalMoves',
+        'applyMoveToState',
+        'getLegalMoves',
+        'isSameMove',
+        'squareToAlg',
+        'moveToSan',
+        'detectGameStage',
+        'evaluateBoardWhitePerspective',
+        'scoreMoveForOrdering',
+        'quiescence',
+        'alphaBeta',
+        'findBestMoveWithEval',
+        'isSacrificeMove',
+        'evaluateAfterBestDefense',
+        'classifyMoveQuality',
+        'buildMoveExplanation',
+        'analyzeSingleHistoryRecord'
+      ];
+      const helperSource = fnNames
+        .map(name => `const ${name} = ${window[name].toString()};`)
+        .join('\n');
+
+      const workerCode = `
+        const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+        const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+        const PST_MID = ${JSON.stringify(PST_MID)};
+        const PST_END_KING = ${JSON.stringify(PST_END_KING)};
+        const PIECE_NAMES_ZH = ${JSON.stringify(PIECE_NAMES_ZH)};
+        function cloneState(state) {
+          return {
+            board: state.board.map(row => row.map(cell => (cell ? { ...cell } : null))),
+            turn: state.turn,
+            castling: { ...state.castling },
+            enPassant: state.enPassant ? { ...state.enPassant } : null,
+            halfMoveClock: state.halfMoveClock,
+            fullMoveNumber: state.fullMoveNumber,
+            captured: {
+              w: (state.captured?.w || []).map(p => ({ ...p })),
+              b: (state.captured?.b || []).map(p => ({ ...p }))
+            }
+          };
+        }
+        let app = { aiDepth: 3, aiTimeLimitMs: 1200 };
+        ${helperSource}
+        self.onmessage = function(e) {
+          const msg = e.data || {};
+          if (msg.type === 'search') {
+            app.aiDepth = msg.aiDepth || 3;
+            app.aiTimeLimitMs = msg.aiTimeLimitMs || 1200;
+            const res = findBestMoveWithEval(msg.state, msg.maxDepth, msg.timeLimitMs);
+            self.postMessage({ type: 'search_done', id: msg.id, res });
+          } else if (msg.type === 'analyze_game') {
+            app.aiDepth = msg.aiDepth || 3;
+            app.aiTimeLimitMs = msg.aiTimeLimitMs || 1200;
+            const items = msg.items || [];
+            const total = items.length;
+            const results = [];
+            for (let i = 0; i < total; i++) {
+              const item = items[i];
+              const rec = {
+                move: item.move,
+                san: item.san,
+                mover: item.mover,
+                stateBefore: item.stateBefore,
+                stateAfter: item.stateAfter,
+                evalBeforeCp: item.evalBeforeCp,
+                evalAfterCp: item.evalAfterCp,
+                bestMove: null,
+                bestMoveSan: null,
+                bestEvalCp: null,
+                quality: null,
+                explanation: ''
+              };
+              analyzeSingleHistoryRecord(rec);
+              results.push({
+                index: item.index,
+                bestMove: rec.bestMove,
+                bestMoveSan: rec.bestMoveSan,
+                bestEvalCp: rec.bestEvalCp,
+                quality: rec.quality,
+                explanation: rec.explanation
+              });
+              self.postMessage({ type: 'analyze_progress', id: msg.id, current: i + 1, total });
+            }
+            self.postMessage({ type: 'analyze_done', id: msg.id, results });
+          }
+        };
+      `;
+
+      const blob = new Blob([workerCode], { type: 'application/javascript' });
+      analysisWorkerUrl = URL.createObjectURL(blob);
+      analysisWorker = new Worker(analysisWorkerUrl);
+      analysisWorker.onmessage = e => {
+        const data = e.data || {};
+        const task = pendingWorkerTasks.get(data.id);
+        if (!task) return;
+        if (data.type === 'analyze_progress' && typeof task.onProgress === 'function') {
+          task.onProgress(data.current, data.total);
+        } else if (data.type === 'search_done') {
+          pendingWorkerTasks.delete(data.id);
+          task.resolve(data.res);
+        } else if (data.type === 'analyze_done') {
+          pendingWorkerTasks.delete(data.id);
+          task.resolve(data.results);
+        }
+      };
+      analysisWorker.onerror = err => {
+        for (const [id, task] of pendingWorkerTasks.entries()) {
+          pendingWorkerTasks.delete(id);
+          task.reject(new Error(err.message || 'Web Worker 執行發生錯誤'));
+        }
+      };
+      return analysisWorker;
+    }
+
+    function runSearchInWorker(state, maxDepth, timeLimitMs) {
+      const id = ++workerReqSeq;
+      const worker = createEngineWorker();
+      return new Promise((resolve, reject) => {
+        pendingWorkerTasks.set(id, { resolve, reject });
+        worker.postMessage({
+          type: 'search',
+          id,
+          state,
+          maxDepth,
+          timeLimitMs,
+          aiDepth: app.aiDepth,
+          aiTimeLimitMs: app.aiTimeLimitMs
+        });
+      });
+    }
+
+    function analyzeHistoryMovesInWorker(onProgress = null) {
+      const id = ++workerReqSeq;
+      const worker = createEngineWorker();
+      const items = app.history.map((rec, index) => ({
+        index,
+        move: rec.move,
+        san: rec.san,
+        mover: rec.mover,
+        stateBefore: rec.stateBefore,
+        stateAfter: rec.stateAfter,
+        evalBeforeCp: rec.evalBeforeCp,
+        evalAfterCp: rec.evalAfterCp
+      }));
+      return new Promise((resolve, reject) => {
+        pendingWorkerTasks.set(id, { resolve, reject, onProgress });
+        worker.postMessage({
+          type: 'analyze_game',
+          id,
+          items,
+          aiDepth: app.aiDepth,
+          aiTimeLimitMs: app.aiTimeLimitMs
+        });
+      });
+    }
+
+    async function finishAndAnalyzeGame() {
+      if (app.history.length === 0) {
+        showToast('目前還沒有任何走棋紀錄可供分析，先走幾步或貼上 PGN 吧！', 'info');
+        return;
+      }
+      if (app.batchAnalyzing) return;
+      app.gameEnded = true;
+      app.aiThinking = false;
+      app.batchAnalyzing = true;
+      stockfishReviewEngine.cancelled = false;
+      const total = app.history.length;
+      showToast(`正在使用 Stockfish 分析棋局：第 0/${total} 步...（再次點擊可取消）`, 'info');
+      refreshAllUI();
+
+      try {
+        for (let i = 0; i < total; i++) {
+          if (stockfishReviewEngine.cancelled) {
+            throw new Error('CANCELLED');
+          }
+          showToast(`正在使用 Stockfish 分析棋局：第 ${i + 1}/${total} 步...（再次點擊可取消）`, 'info');
+          const rec = app.history[i];
+          const fenBefore = stateToFen(rec.stateBefore);
+          const fenAfter = stateToFen(rec.stateAfter);
+
+          const beforeRes = await analyzeFenWithStockfish(fenBefore, 12, 15000);
+          if (stockfishReviewEngine.cancelled) {
+            throw new Error('CANCELLED');
+          }
+          const afterRes = await analyzeFenWithStockfish(fenAfter, 12, 15000);
+
+          const bestMove = uciToMove(rec.stateBefore, beforeRes.bestMoveUci);
+          const bestMoveSan = bestMove ? moveToSan(rec.stateBefore, bestMove) : (beforeRes.bestMoveUci || '無');
+
+          const beforeWhiteCp = beforeRes.cp;
+          const afterWhiteCp = afterRes.cp;
+          const isWhiteMover = rec.mover === 'w';
+
+          const beforeSideWin = isWhiteMover
+            ? cpToWinPercent(beforeWhiteCp, beforeRes.mate)
+            : 100 - cpToWinPercent(beforeWhiteCp, beforeRes.mate);
+          const afterSideWin = isWhiteMover
+            ? cpToWinPercent(afterWhiteCp, afterRes.mate)
+            : 100 - cpToWinPercent(afterWhiteCp, afterRes.mate);
+
+          const isBestPlayed = bestMove && isSameMove(rec.move, bestMove);
+          const winLossPct = isBestPlayed ? 0 : Math.max(0, beforeSideWin - afterSideWin);
+          const quality = classifyMoveByWinLoss(winLossPct);
+          quality.unit = '%';
+
+          rec.stockfishBeforeCp = beforeWhiteCp;
+          rec.stockfishAfterCp = afterWhiteCp;
+          rec.evalBeforeCp = beforeWhiteCp;
+          rec.evalAfterCp = afterWhiteCp;
+          rec.bestMove = bestMove;
+          rec.bestMoveSan = bestMoveSan;
+          rec.bestEvalCp = beforeWhiteCp;
+          rec.quality = quality;
+          rec.explanation = buildMoveExplanation(rec);
+        }
+
+        app.batchAnalyzing = false;
+        app.reviewMode = true;
+        app.reviewIndex = app.history.length - 1;
+        initDrillForCurrentReview();
+        refreshAllUI();
+        const engineLabel = stockfishReviewEngine.engineName || 'Stockfish 19 Lite WASM';
+        showToast(`已完成 ${engineLabel} 逐著分析（共 ${total}/${total} 步）！點擊任意一步即可在棋盤上嘗試走最佳著法並看對手最佳應對。`, 'success');
+      } catch (err) {
+        app.batchAnalyzing = false;
+        if (err && err.message === 'CANCELLED') {
+          refreshAllUI();
+          showToast('已取消 Stockfish 覆盤分析。', 'info');
+          return;
+        }
+        showToast(`Stockfish 覆盤不可用（${err ? err.message : '未知錯誤'}），已自動改用自製引擎分析...`, 'info');
+        try {
+          const results = await analyzeHistoryMovesInWorker((current, totalSteps) => {
+            showToast(`正在使用自製引擎分析棋局：第 ${current}/${totalSteps} 步...`, 'info');
+          });
+          for (const r of results) {
+            const rec = app.history[r.index];
+            if (rec) {
+              rec.bestMove = r.bestMove;
+              rec.bestMoveSan = r.bestMoveSan;
+              rec.bestEvalCp = r.bestEvalCp;
+              rec.quality = r.quality;
+              rec.explanation = r.explanation;
+            }
+          }
+          app.reviewMode = true;
+          app.reviewIndex = app.history.length - 1;
+          initDrillForCurrentReview();
+          refreshAllUI();
+          showToast(`已完成自製引擎逐著分析（共 ${total}/${total} 步）！`, 'success');
+        } catch (fallbackErr) {
+          refreshAllUI();
+          showToast(`棋局分析發生錯誤：${fallbackErr ? fallbackErr.message : '未知錯誤'}`, 'error');
+        }
+      }
+    }
+
+    function normalizeSanForMatch(san) {
+      return (san || '')
+        .trim()
+        .replace(/[+#!?]+$/g, '')
+        .replace(/0-0-0/g, 'O-O-O')
+        .replace(/0-0/g, 'O-O')
+        .replace(/=/g, '');
+    }
+
+    function parsePgnToHistory(pgnText) {
+      let cleaned = pgnText
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\{[^}]*\}/g, ' ')
+        .replace(/;[^\n]*/g, ' ');
+
+      while (/\([^()]*\)/.test(cleaned)) {
+        cleaned = cleaned.replace(/\([^()]*\)/g, ' ');
+      }
+
+      cleaned = cleaned
+        .replace(/\$\d+/g, ' ')
+        .replace(/\b(1-0|0-1|1\/2-1\/2|\*)\b/g, ' ')
+        .replace(/\d+\.(\.\.)?/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const tokens = cleaned ? cleaned.split(' ') : [];
+      let state = createInitialGameState();
+      const history = [];
+
+      for (const tok of tokens) {
+        const cleanTok = tok.trim();
+        if (!cleanTok) continue;
+        const targetNorm = normalizeSanForMatch(cleanTok);
+        const legalMoves = getLegalMoves(state);
+        const matched = legalMoves.find(m => {
+          const san = moveToSan(state, m, legalMoves);
+          return normalizeSanForMatch(san) === targetNorm;
+        });
+        if (!matched) {
+          throw new Error(`無法辨識或非法的著法記譜：「${cleanTok}」`);
+        }
+
+        const san = moveToSan(state, matched, legalMoves);
+        const stateBefore = cloneState(state);
+        const evalBeforeCp = evaluateBoardWhitePerspective(stateBefore.board, stateBefore);
+        const nextState = applyMoveToState(state, matched);
+        const evalAfterCp = evaluateBoardWhitePerspective(nextState.board, nextState);
+
+        history.push({
+          move: matched,
+          san,
+          mover: stateBefore.turn,
+          stateBefore,
+          stateAfter: nextState,
+          evalBeforeCp,
+          evalAfterCp,
+          bestMove: null,
+          bestMoveSan: null,
+          bestEvalCp: null,
+          quality: null,
+          explanation: ''
+        });
+        state = nextState;
+      }
+
+      return { history, finalState: state };
+    }
+
+    function parseFenToGameState(fenText) {
+      const parts = fenText.trim().split(/\s+/);
+      if (parts.length < 2) {
+        throw new Error('FEN 格式不完整，至少需要棋盤與行棋方欄位');
+      }
+      const rows = parts[0].split('/');
+      if (rows.length !== 8) {
+        throw new Error('FEN 棋盤必須包含 8 個橫列');
+      }
+
+      const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      const captured = { w: [], b: [] };
+      const initialCounts = { p: 8, n: 2, b: 2, r: 2, q: 1 };
+      const presentCounts = {
+        w: { p: 0, n: 0, b: 0, r: 0, q: 0 },
+        b: { p: 0, n: 0, b: 0, r: 0, q: 0 }
+      };
+
+      for (let r = 0; r < 8; r++) {
+        let c = 0;
+        for (const ch of rows[r]) {
+          if (c >= 8) throw new Error(`第 ${8 - r} 橫列超過 8 格`);
+          if (/[1-8]/.test(ch)) {
+            c += Number(ch);
+          } else {
+            const color = ch === ch.toUpperCase() ? 'w' : 'b';
+            const type = ch.toLowerCase();
+            if (!PIECE_VALUES[type]) {
+              throw new Error(`無效的棋子符號：${ch}`);
+            }
+            board[r][c] = { type, color };
+            if (presentCounts[color][type] !== undefined) {
+              presentCounts[color][type] += 1;
+            }
+            c += 1;
+          }
+        }
+        if (c !== 8) {
+          throw new Error(`第 ${8 - r} 橫列格數不足 8 格`);
+        }
+      }
+
+      for (const side of ['w', 'b']) {
+        const enemy = side === 'w' ? 'b' : 'w';
+        for (const pType of Object.keys(initialCounts)) {
+          const diff = initialCounts[pType] - presentCounts[side][pType];
+          for (let k = 0; k < diff; k++) {
+            captured[enemy].push({ type: pType, color: side });
+          }
+        }
+      }
+
+      const turn = parts[1].toLowerCase();
+      if (turn !== 'w' && turn !== 'b') {
+        throw new Error('行棋方必須為 w 或 b');
+      }
+
+      const castlingField = parts[2] || '-';
+      const castling = {
+        wK: castlingField.includes('K'),
+        wQ: castlingField.includes('Q'),
+        bK: castlingField.includes('k'),
+        bQ: castlingField.includes('q')
+      };
+
+      let enPassant = null;
+      const epField = (parts[3] || '-').toLowerCase();
+      if (epField !== '-') {
+        if (!/^[a-h][36]$/.test(epField)) {
+          throw new Error(`無效的吃過路兵目標格：${epField}`);
+        }
+        const epC = FILES.indexOf(epField[0]);
+        const epR = 8 - Number(epField[1]);
+        enPassant = { r: epR, c: epC };
+      }
+
+      const halfMoveClock = parts[4] ? Math.max(0, Number.parseInt(parts[4], 10) || 0) : 0;
+      const fullMoveNumber = parts[5] ? Math.max(1, Number.parseInt(parts[5], 10) || 1) : 1;
+
+      return {
+        board,
+        turn,
+        castling,
+        enPassant,
+        halfMoveClock,
+        fullMoveNumber,
+        captured
+      };
+    }
+
+    // =========================================================================
+    // 6. 棋盤渲染、座標轉換與畫布縮放
+    // =========================================================================
+    const canvas = document.getElementById('chessCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const OPENING_LIBRARY = [
+      {
+        id: 'italian',
+        name: '義大利開局（Italian Game）',
+        eco: 'C50',
+        desc: '白方迅速出動馬與象瞄準 f7 弱點並掌控中心，節奏明快、戰術豐富，是初學者與進階棋手最經典的開局之一。',
+        moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']
+      },
+      {
+        id: 'ruy-lopez',
+        name: '西班牙開局（Ruy Lopez）',
+        eco: 'C60',
+        desc: '白方以 Bb5 牽制保護 e5 兵的 c6 馬，對黑方中心施加長遠壓力，講究子力協調與局面控制。',
+        moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6']
+      },
+      {
+        id: 'sicilian-najdorf',
+        name: '西西里防禦 · 納伊道夫變著',
+        eco: 'B90',
+        desc: '黑方以 c5 反擊白方中心，並以 a6 準備 b5 擴張與控制 b5／d5 要格，充滿銳利反擊與複雜中局。',
+        moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']
+      },
+      {
+        id: 'queens-gambit',
+        name: '后翼棄兵（Queen’s Gambit）',
+        eco: 'D06',
+        desc: '白方以 c4 交換黑方中心兵，爭奪 d4/e4 中心主導權與 c 檔開放線，策略層次深厚。',
+        moves: ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6']
+      },
+      {
+        id: 'budapest-gambit',
+        name: '布達佩斯棄兵（Budapest Gambit）',
+        eco: 'A52',
+        desc: '黑方以 e5 棄兵換取快速出子與主動攻勢，示範含將軍記譜（Bb4+）的銳利反擊路線。',
+        moves: ['d4', 'Nf6', 'c4', 'e5', 'dxe5', 'Ne4', 'Nf3', 'Bc5', 'Nbd2', 'Bb4+']
+      }
+    ];
+
+    const app = {
+      gameState: createInitialGameState(),
+      history: [],
+      lastMove: null,
+      activeHumanSide: 'w',
+      flipped: false,
+      aiDepth: 3,
+      aiTimeLimitMs: 1200,
+      liveAnalysisEnabled: false,
+      aiThinking: false,
+      gameEnded: false,
+      batchAnalyzing: false,
+      reviewMode: false,
+      reviewIndex: -1,
+      selectedSquare: null,
+      legalMovesForSelected: [],
+      dragging: null,
+      pendingPromotionMove: null,
+      drill: {
+        active: false,
+        stepPhase: 'idle', // 'await_user' | 'done'
+        baseStateBeforeMove: null,
+        currentState: null,
+        bestMove: null,
+        bestMoveSan: '',
+        userMove: null,
+        userMoveSan: '',
+        opponentReplyMove: null,
+        opponentReplySan: '',
+        opponentReplyEvalCp: null
+      },
+      openingDemo: {
+        active: false,
+        openingId: null,
+        stepIndex: 0,
+        steps: [],
+        autoTimer: null
+      }
+    };
+
+    function clearDrillState() {
+      app.drill = {
+        active: false,
+        stepPhase: 'idle',
+        baseStateBeforeMove: null,
+        currentState: null,
+        bestMove: null,
+        bestMoveSan: '',
+        userMove: null,
+        userMoveSan: '',
+        opponentReplyMove: null,
+        opponentReplySan: '',
+        opponentReplyEvalCp: null
+      };
+    }
+
+    function initDrillForCurrentReview() {
+      clearDrillState();
+      if (!app.reviewMode || app.reviewIndex < 0 || app.reviewIndex >= app.history.length) return;
+      const rec = app.history[app.reviewIndex];
+      if (!rec || !rec.bestMove) return;
+
+      app.drill = {
+        active: true,
+        stepPhase: 'await_user',
+        baseStateBeforeMove: cloneState(rec.stateBefore),
+        currentState: cloneState(rec.stateBefore),
+        bestMove: { ...rec.bestMove },
+        bestMoveSan: rec.bestMoveSan || moveToSan(rec.stateBefore, rec.bestMove),
+        userMove: null,
+        userMoveSan: '',
+        opponentReplyMove: null,
+        opponentReplySan: '',
+        opponentReplyEvalCp: null
+      };
+      app.selectedSquare = null;
+      app.legalMovesForSelected = [];
+    }
+
+    async function executeDrillUserMove(move) {
+      if (!app.drill.active || !app.drill.currentState) return;
+      const stateBeforeUser = app.drill.currentState;
+      const userSan = moveToSan(stateBeforeUser, move);
+      const afterUserState = applyMoveToState(stateBeforeUser, move);
+
+      let replyMove = null;
+      let replySan = '無應手';
+      let replyEvalCp = evaluateBoardWhitePerspective(afterUserState.board, afterUserState);
+
+      try {
+        const oppLegal = getLegalMoves(afterUserState);
+        if (oppLegal.length > 0) {
+          const oppRes = await runSearchInWorker(afterUserState, Math.min(3, app.aiDepth), 250);
+          if (oppRes && oppRes.move) {
+            replyMove = oppRes.move;
+            replySan = moveToSan(afterUserState, replyMove);
+            const afterReply = applyMoveToState(afterUserState, replyMove);
+            replyEvalCp = evaluateBoardWhitePerspective(afterReply.board, afterReply);
+            app.drill.currentState = afterReply;
+          } else {
+            app.drill.currentState = afterUserState;
+          }
+        } else {
+          app.drill.currentState = afterUserState;
+        }
+      } catch (_) {
+        app.drill.currentState = afterUserState;
+      }
+
+      app.drill.stepPhase = 'done';
+      app.drill.userMove = move;
+      app.drill.userMoveSan = userSan;
+      app.drill.opponentReplyMove = replyMove;
+      app.drill.opponentReplySan = replySan;
+      app.drill.opponentReplyEvalCp = replyEvalCp;
+      app.selectedSquare = null;
+      app.legalMovesForSelected = [];
+
+      const matchedBest = isSameMove(move, app.drill.bestMove);
+      refreshAllUI();
+
+      const statusEl = document.getElementById('drillStatusText');
+      const fbEl = document.getElementById('drillFeedbackText');
+      if (statusEl && fbEl) {
+        if (matchedBest) {
+          statusEl.textContent = `✅ 走出了最佳著法 ${userSan}！對手最佳應對為 ${replySan}。`;
+          statusEl.className = 'text-xs font-semibold text-emerald-300';
+        } else {
+          statusEl.textContent = `您嘗試了 ${userSan}（最佳著法為 ${app.drill.bestMoveSan}），對手應對為 ${replySan}。`;
+          statusEl.className = 'text-xs font-semibold text-amber-300';
+        }
+        fbEl.textContent = `目前盤面已推進至演練應對後局勢（評估 ${formatEvalPawns(replyEvalCp)}）。可按「重設此步」再試一次或切換至其他步數。`;
+      }
+    }
+
+    function stopOpeningAutoPlay() {
+      if (app.openingDemo.autoTimer) {
+        clearInterval(app.openingDemo.autoTimer);
+        app.openingDemo.autoTimer = null;
+      }
+      const btn = document.getElementById('btnOpeningPlayToggle');
+      if (btn) btn.textContent = '▶ 自動播放';
+    }
+
+    function exitOpeningDemoMode() {
+      stopOpeningAutoPlay();
+      app.openingDemo.active = false;
+      app.openingDemo.openingId = null;
+      app.openingDemo.stepIndex = 0;
+      app.openingDemo.steps = [];
+      const bar = document.getElementById('openingDemoBar');
+      if (bar) bar.classList.add('hidden');
+    }
+
+    function setOpeningDemoStep(targetIdx) {
+      if (!app.openingDemo.active) return;
+      const maxStep = app.openingDemo.steps.length;
+      const clamped = Math.max(0, Math.min(maxStep, targetIdx));
+      app.openingDemo.stepIndex = clamped;
+
+      if (clamped === 0) {
+        app.gameState = createInitialGameState();
+        app.lastMove = null;
+      } else {
+        const stepInfo = app.openingDemo.steps[clamped - 1];
+        app.gameState = cloneState(stepInfo.stateAfter);
+        app.lastMove = stepInfo.move;
+      }
+
+      document.getElementById('openingDemoTitle').textContent =
+        `${app.openingDemo.title}（${clamped}/${maxStep} 步）`;
+      refreshAllUI();
+    }
+
+    function toggleOpeningAutoPlay() {
+      if (!app.openingDemo.active) return;
+      if (app.openingDemo.autoTimer) {
+        stopOpeningAutoPlay();
+        return;
+      }
+      const btn = document.getElementById('btnOpeningPlayToggle');
+      if (btn) btn.textContent = '⏸ 暫停播放';
+      app.openingDemo.autoTimer = setInterval(() => {
+        if (!app.openingDemo.active) {
+          stopOpeningAutoPlay();
+          return;
+        }
+        if (app.openingDemo.stepIndex >= app.openingDemo.steps.length) {
+          stopOpeningAutoPlay();
+          return;
+        }
+        setOpeningDemoStep(app.openingDemo.stepIndex + 1);
+      }, 950);
+    }
+
+    function startOpeningDemo(openingId) {
+      const opening = OPENING_LIBRARY.find(o => o.id === openingId);
+      if (!opening) return;
+
+      clearDrillState();
+      app.reviewMode = false;
+      app.reviewIndex = -1;
+      app.gameEnded = false;
+      app.aiThinking = false;
+      app.history = [];
+      app.selectedSquare = null;
+      app.legalMovesForSelected = [];
+
+      let simState = createInitialGameState();
+      const steps = [];
+      for (const sanTarget of opening.moves) {
+        const cleanTarget = normalizeSanForMatch(sanTarget.replace(/[+#]$/g, ''));
+        const legal = getLegalMoves(simState);
+        const found = legal.find(m => normalizeSanForMatch(moveToSan(simState, m, legal).replace(/[+#]$/g, '')) === cleanTarget);
+        if (!found) break;
+        const san = moveToSan(simState, found, legal);
+        const nextState = applyMoveToState(simState, found);
+        steps.push({ move: found, san, stateAfter: nextState });
+        simState = nextState;
+      }
+
+      app.openingDemo = {
+        active: true,
+        openingId: opening.id,
+        title: opening.name,
+        stepIndex: 0,
+        steps,
+        autoTimer: null
+      };
+
+      document.getElementById('openingsModal').classList.add('hidden');
+      const bar = document.getElementById('openingDemoBar');
+      bar.classList.remove('hidden');
+      document.getElementById('openingDemoEco').textContent = opening.eco;
+      document.getElementById('openingDemoDesc').textContent = opening.desc;
+
+      setOpeningDemoStep(0);
+      toggleOpeningAutoPlay();
+    }
+
+    function playFromCurrentOpeningDemo() {
+      if (!app.openingDemo.active) return;
+      const stepsToKeep = app.openingDemo.steps.slice(0, app.openingDemo.stepIndex);
+      exitOpeningDemoMode();
+
+      let curState = createInitialGameState();
+      const newHistory = [];
+      for (const st of stepsToKeep) {
+        const stateBefore = cloneState(curState);
+        const evalBeforeCp = evaluateBoardWhitePerspective(stateBefore.board, stateBefore);
+        const stateAfter = cloneState(st.stateAfter);
+        const evalAfterCp = evaluateBoardWhitePerspective(stateAfter.board, stateAfter);
+        newHistory.push({
+          move: st.move,
+          san: st.san,
+          mover: stateBefore.turn,
+          stateBefore,
+          stateAfter,
+          evalBeforeCp,
+          evalAfterCp,
+          bestMove: null,
+          bestMoveSan: null,
+          bestEvalCp: null,
+          quality: null,
+          explanation: ''
+        });
+        curState = stateAfter;
+      }
+
+      app.history = newHistory;
+      app.gameState = curState;
+      app.lastMove = newHistory.length > 0 ? newHistory[newHistory.length - 1].move : null;
+      app.activeHumanSide = curState.turn;
+      app.flipped = curState.turn === 'b';
+      app.gameEnded = false;
+      app.reviewMode = false;
+      app.reviewIndex = -1;
+      refreshAllUI();
+      showToast(`已從開局示範局面接續對弈，您目前執${curState.turn === 'w' ? '白' : '黑'}棋。`, 'success');
+    }
+
+    function renderOpeningsModalList() {
+      const container = document.getElementById('openingsListContainer');
+      container.innerHTML = '';
+      for (const op of OPENING_LIBRARY) {
+        const card = document.createElement('div');
+        card.className = 'bg-slate-950/80 border border-slate-800 hover:border-violet-400/50 rounded-xl p-3.5 flex flex-col justify-between gap-3 transition';
+        card.innerHTML = `
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <h4 class="text-sm font-bold text-white">${op.name}</h4>
+              <span class="px-2 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[10px] font-mono shrink-0">${op.eco}</span>
+            </div>
+            <p class="text-xs text-slate-300 leading-relaxed">${op.desc}</p>
+            <div class="text-[11px] font-mono text-slate-400 pt-1">示範著法：${op.moves.join(' · ')}</div>
+          </div>
+          <button type="button" data-op-id="${op.id}" class="btn-start-opening w-full py-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 text-xs font-bold transition">
+            開始示範此開局
+          </button>
+        `;
+        container.appendChild(card);
+      }
+
+      container.querySelectorAll('.btn-start-opening').forEach(btn => {
+        btn.addEventListener('click', () => startOpeningDemo(btn.getAttribute('data-op-id')));
+      });
+    }
+
+    function startNewGame(humanSide = 'w') {
+      exitOpeningDemoMode();
+      clearDrillState();
+      app.gameState = createInitialGameState();
+      app.history = [];
+      app.lastMove = null;
+      app.activeHumanSide = humanSide === 'b' ? 'b' : 'w';
+      app.flipped = app.activeHumanSide === 'b';
+      app.gameEnded = false;
+      app.aiThinking = false;
+      app.reviewMode = false;
+      app.reviewIndex = -1;
+      app.selectedSquare = null;
+      app.legalMovesForSelected = [];
+      app.dragging = null;
+      app.pendingPromotionMove = null;
+      document.getElementById('engineStatsText').textContent = '深度 -- · 耗時 --ms · 評估 +0.00';
+      refreshAllUI();
+      maybeTriggerAiTurn();
+    }
+
+    function executePlayerOrAiMove(move) {
+      if (app.gameEnded || app.openingDemo.active) return;
+      const legalMoves = getLegalMoves(app.gameState);
+      const validMove = legalMoves.find(m => isSameMove(m, move));
+      if (!validMove) return;
+
+      const stateBefore = cloneState(app.gameState);
+      const evalBeforeCp = evaluateBoardWhitePerspective(stateBefore.board, stateBefore);
+      const san = moveToSan(stateBefore, validMove, legalMoves);
+      const nextState = applyMoveToState(stateBefore, validMove);
+      const evalAfterCp = evaluateBoardWhitePerspective(nextState.board, nextState);
+
+      const rec = {
+        move: validMove,
+        san,
+        mover: stateBefore.turn,
+        stateBefore,
+        stateAfter: nextState,
+        evalBeforeCp,
+        evalAfterCp,
+        bestMove: null,
+        bestMoveSan: null,
+        bestEvalCp: null,
+        quality: null,
+        explanation: ''
+      };
+
+      if (app.liveAnalysisEnabled) {
+        analyzeSingleHistoryRecord(rec);
+      }
+
+      app.history.push(rec);
+      app.gameState = nextState;
+      app.lastMove = validMove;
+      app.selectedSquare = null;
+      app.legalMovesForSelected = [];
+
+      const nextLegal = getLegalMoves(nextState);
+      if (nextLegal.length === 0) {
+        app.gameEnded = true;
+        refreshAllUI();
+        if (isInCheck(nextState.board, nextState.turn)) {
+          const winner = nextState.turn === 'w' ? '黑方' : '白方';
+          showToast(`將死！${winner}獲勝，對局結束。`, 'success');
+        } else {
+          showToast('逼和（Stalemate），對局結束。', 'info');
+        }
+        return;
+      }
+
+      if (nextState.halfMoveClock >= 100) {
+        app.gameEnded = true;
+        refreshAllUI();
+        showToast('50 步規則達成，和棋結束。', 'info');
+        return;
+      }
+
+      refreshAllUI();
+      maybeTriggerAiTurn();
+    }
+
+    async function maybeTriggerAiTurn() {
+      if (app.gameEnded || app.reviewMode || app.openingDemo.active || app.aiThinking) return;
+      const aiColor = app.activeHumanSide === 'w' ? 'b' : 'w';
+      if (app.gameState.turn !== aiColor) return;
+
+      app.aiThinking = true;
+      refreshAllUI();
+
+      try {
+        const res = await runSearchInWorker(app.gameState, app.aiDepth, app.aiTimeLimitMs);
+        app.aiThinking = false;
+        if (app.gameEnded || app.reviewMode || app.openingDemo.active) {
+          refreshAllUI();
+          return;
+        }
+        document.getElementById('engineStatsText').textContent =
+          `深度 ${res.reachedDepth}/${app.aiDepth} · 耗時 ${res.elapsedMs}ms · 評估 ${formatEvalPawns(res.evalCp)}`;
+
+        if (res && res.move) {
+          executePlayerOrAiMove(res.move);
+        } else {
+          refreshAllUI();
+        }
+      } catch (_) {
+        app.aiThinking = false;
+        refreshAllUI();
+      }
+    }
+
+    function undoMove() {
+      if (app.openingDemo.active) {
+        setOpeningDemoStep(app.openingDemo.stepIndex - 1);
+        return;
+      }
+      if (app.reviewMode) {
+        app.reviewMode = false;
+        app.reviewIndex = -1;
+        clearDrillState();
+      }
+      if (app.history.length === 0) {
+        showToast('已經在起局狀態，無法再悔棋。', 'info');
+        return;
+      }
+
+      app.aiThinking = false;
+      app.gameEnded = false;
+
+      const aiColor = app.activeHumanSide === 'w' ? 'b' : 'w';
+      let stepsToPop = 1;
+      if (app.history.length >= 2 && app.history[app.history.length - 1].mover === aiColor) {
+        stepsToPop = 2;
+      }
+
+      for (let k = 0; k < stepsToPop && app.history.length > 0; k++) {
+        app.history.pop();
+      }
+
+      if (app.history.length === 0) {
+        app.gameState = createInitialGameState();
+        app.lastMove = null;
+      } else {
+        const prevRec = app.history[app.history.length - 1];
+        app.gameState = cloneState(prevRec.stateAfter);
+        app.lastMove = prevRec.move;
+      }
+
+      app.selectedSquare = null;
+      app.legalMovesForSelected = [];
+      refreshAllUI();
+      showToast(`已悔棋（撤回 ${stepsToPop} 步）。`, 'info');
+      maybeTriggerAiTurn();
+    }
+
+    function continueGameFromCurrentReview() {
+      if (!app.reviewMode) return;
+      if (app.reviewIndex < 0) {
+        app.gameState = createInitialGameState();
+        app.history = [];
+        app.lastMove = null;
+      } else {
+        const rec = app.history[app.reviewIndex];
+        app.gameState = cloneState(rec.stateAfter);
+        app.history = app.history.slice(0, app.reviewIndex + 1);
+        app.lastMove = rec.move;
+      }
+      app.reviewMode = false;
+      app.reviewIndex = -1;
+      app.gameEnded = false;
+      clearDrillState();
+      refreshAllUI();
+      maybeTriggerAiTurn();
+    }
+
+    function getDisplayedState() {
+      if (app.reviewMode) {
+        if (app.drill.active && app.drill.currentState) {
+          return app.drill.currentState;
+        }
+        if (app.reviewIndex < 0 || app.history.length === 0) {
+          return createInitialGameState();
+        }
+        const idx = Math.min(app.reviewIndex, app.history.length - 1);
+        return app.history[idx].stateAfter;
+      }
+      return app.gameState;
+    }
+
+    function boardToVisual(r, c) {
+      if (!app.flipped) {
+        return { vr: r, vc: c };
+      }
+      return { vr: 7 - r, vc: 7 - c };
+    }
+
+    function visualToBoard(vr, vc) {
+      if (!app.flipped) {
+        return { r: vr, c: vc };
+      }
+      return { r: 7 - vr, c: 7 - vc };
+    }
+
+    function screenToBoard(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return null;
+      const sq = rect.width / 8;
+      const vc = Math.floor(x / sq);
+      const vr = Math.floor(y / sq);
+      if (vr < 0 || vr > 7 || vc < 0 || vc > 7) return null;
+      const { r, c } = visualToBoard(vr, vc);
+      return { r, c, canvasX: x, canvasY: y };
+    }
+
+    function resizeCanvas() {
+      const wrapper = document.getElementById('boardWrapper');
+      if (!wrapper || !canvas || !ctx) return;
+      const rect = wrapper.getBoundingClientRect();
+      const availWidth = rect.width || wrapper.clientWidth || 0;
+      if (availWidth <= 0) return;
+      const size = Math.max(160, Math.floor(availWidth));
+      wrapper.style.height = `${size}px`;
+      const dpr = window.devicePixelRatio || 1;
+      canvas.style.width = `${size}px`;
+      canvas.style.height = `${size}px`;
+      canvas.width = Math.floor(size * dpr);
+      canvas.height = Math.floor(size * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderBoard();
+    }
+
+    function drawQualityBadge(move, quality, sq) {
+      const v = boardToVisual(move.to.r, move.to.c);
+      const bx = (v.vc + 0.8) * sq;
+      const by = (v.vr + 0.2) * sq;
+      const rad = Math.max(8, sq * 0.16);
+      ctx.save();
+      ctx.fillStyle = quality.canvasBg || '#f59e0b';
+      ctx.beginPath();
+      ctx.arc(bx, by, rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = quality.canvasFg || '#0f172a';
+      ctx.font = `bold ${Math.max(8, Math.floor(rad * 1.05))}px Inter, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(quality.symbol || '?', bx, by + 0.5);
+      ctx.restore();
+    }
+
+    function renderBoard() {
+      if (!canvas || !ctx) return;
+      const rect = canvas.getBoundingClientRect();
+      const size = rect.width || (canvas.width / (window.devicePixelRatio || 1)) || 400;
+      const sq = size / 8;
+      const dispState = getDisplayedState();
+      if (!dispState || !dispState.board) return;
+
+      ctx.clearRect(0, 0, size, size);
+
+      const activeLastMove = app.reviewMode
+        ? (app.reviewIndex >= 0 && app.history[app.reviewIndex] ? app.history[app.reviewIndex].move : null)
+        : app.lastMove;
+
+      for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+          const { r, c } = visualToBoard(vr, vc);
+          const isLight = (r + c) % 2 === 0;
+          let fill = isLight ? '#e2e8f0' : '#475569';
+
+          if (activeLastMove && ((activeLastMove.from.r === r && activeLastMove.from.c === c) || (activeLastMove.to.r === r && activeLastMove.to.c === c))) {
+            fill = isLight ? '#fde68a' : '#ca8a04';
+          }
+          if (app.selectedSquare && app.selectedSquare.r === r && app.selectedSquare.c === c) {
+            fill = '#34d399';
+          }
+
+          ctx.fillStyle = fill;
+          ctx.fillRect(vc * sq, vr * sq, sq + 0.5, sq + 0.5);
+
+          ctx.font = `600 ${Math.max(9, Math.floor(sq * 0.16))}px Inter, monospace`;
+          ctx.fillStyle = isLight ? 'rgba(30,41,59,0.65)' : 'rgba(241,245,249,0.72)';
+          if (vc === 0) {
+            ctx.fillText(String(8 - r), vc * sq + 3, vr * sq + Math.max(11, sq * 0.18));
+          }
+          if (vr === 7) {
+            ctx.fillText(FILES[c], (vc + 1) * sq - Math.max(10, sq * 0.17), (vr + 1) * sq - 3);
+          }
+        }
+      }
+
+      const kingInCheck = isInCheck(dispState.board, dispState.turn)
+        ? findKing(dispState.board, dispState.turn)
+        : null;
+      if (kingInCheck) {
+        const vKing = boardToVisual(kingInCheck.r, kingInCheck.c);
+        const grad = ctx.createRadialGradient(
+          (vKing.vc + 0.5) * sq,
+          (vKing.vr + 0.5) * sq,
+          sq * 0.08,
+          (vKing.vc + 0.5) * sq,
+          (vKing.vr + 0.5) * sq,
+          sq * 0.52
+        );
+        grad.addColorStop(0, 'rgba(244, 63, 94, 0.92)');
+        grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(vKing.vc * sq, vKing.vr * sq, sq, sq);
+      }
+
+      if (app.selectedSquare && app.legalMovesForSelected.length > 0) {
+        for (const m of app.legalMovesForSelected) {
+          const vTo = boardToVisual(m.to.r, m.to.c);
+          const cx = (vTo.vc + 0.5) * sq;
+          const cy = (vTo.vr + 0.5) * sq;
+          if (m.captured || m.enPassant) {
+            ctx.strokeStyle = 'rgba(16, 185, 129, 0.78)';
+            ctx.lineWidth = Math.max(2.5, sq * 0.07);
+            ctx.beginPath();
+            ctx.arc(cx, cy, sq * 0.41, 0, Math.PI * 2);
+            ctx.stroke();
+          } else {
+            ctx.fillStyle = 'rgba(16, 185, 129, 0.65)';
+            ctx.beginPath();
+            ctx.arc(cx, cy, sq * 0.15, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+          const { r, c } = visualToBoard(vr, vc);
+          if (app.dragging && app.dragging.from.r === r && app.dragging.from.c === c) continue;
+          const p = dispState.board[r][c];
+          if (!p) continue;
+          const glyph = PIECE_GLYPHS[p.color]?.[p.type];
+          if (!glyph) continue;
+          ctx.save();
+          ctx.font = `${Math.floor(sq * 0.74)}px "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = p.color === 'w' ? '#ffffff' : '#0f172a';
+          ctx.shadowColor = p.color === 'w' ? 'rgba(15,23,42,0.55)' : 'rgba(255,255,255,0.25)';
+          ctx.shadowBlur = 3;
+          ctx.fillText(glyph, (vc + 0.5) * sq, (vr + 0.54) * sq);
+          ctx.restore();
+        }
+      }
+
+      if (app.reviewMode && app.reviewIndex >= 0 && app.history[app.reviewIndex]) {
+        const rec = app.history[app.reviewIndex];
+        if (rec.quality && rec.quality.key !== 'good' && rec.quality.key !== 'best' && rec.move) {
+          const vBadge = boardToVisual(rec.move.to.r, rec.move.to.c);
+          const bx = (vBadge.vc + 0.8) * sq;
+          const by = (vBadge.vr + 0.2) * sq;
+          const rad = Math.max(8, sq * 0.16);
+          ctx.save();
+          ctx.fillStyle = rec.quality.canvasBg || '#f59e0b';
+          ctx.beginPath();
+          ctx.arc(bx, by, rad, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = rec.quality.canvasFg || '#0f172a';
+          ctx.font = `bold ${Math.max(8, Math.floor(rad * 1.05))}px Inter, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(rec.quality.symbol || '?', bx, by + 0.5);
+          ctx.restore();
+        }
+
+        if (app.drill.active && app.drill.stepPhase === 'await_user' && app.drill.bestMove) {
+          drawArrow(
+            app.drill.bestMove.from.r,
+            app.drill.bestMove.from.c,
+            app.drill.bestMove.to.r,
+            app.drill.bestMove.to.c,
+            '#10b981'
+          );
+        } else if (app.drill.active && app.drill.stepPhase === 'done' && app.drill.opponentReplyMove) {
+          drawArrow(
+            app.drill.opponentReplyMove.from.r,
+            app.drill.opponentReplyMove.from.c,
+            app.drill.opponentReplyMove.to.r,
+            app.drill.opponentReplyMove.to.c,
+            '#38bdf8'
+          );
+        }
+      }
+
+      if (!app.reviewMode && app.liveAnalysisEnabled && app.history.length > 0) {
+        const liveRec = app.history[app.history.length - 1];
+        if (liveRec && liveRec.quality && liveRec.move) {
+          drawQualityBadge(liveRec.move, liveRec.quality, sq);
+        }
+      }
+
+      if (app.dragging && app.dragging.piece) {
+        const glyph = PIECE_GLYPHS[app.dragging.piece.color]?.[app.dragging.piece.type];
+        if (glyph) {
+          ctx.save();
+          ctx.font = `${Math.floor(sq * 0.82)}px "Apple Color Emoji", "Noto Color Emoji", "Segoe UI Symbol", serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(0,0,0,0.45)';
+          ctx.shadowBlur = 8;
+          ctx.fillText(glyph, app.dragging.x, app.dragging.y);
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawArrow(fromR, fromC, toR, toC, color = '#10b981') {
+      const size = canvas.getBoundingClientRect().width;
+      if (!size) return;
+      const sq = size / 8;
+      const vFrom = boardToVisual(fromR, fromC);
+      const vTo = boardToVisual(toR, toC);
+      const x1 = (vFrom.vc + 0.5) * sq;
+      const y1 = (vFrom.vr + 0.5) * sq;
+      const x2 = (vTo.vc + 0.5) * sq;
+      const y2 = (vTo.vr + 0.5) * sq;
+
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const headLen = Math.max(10, sq * 0.28);
+      const shorten = Math.max(6, sq * 0.14);
+      const endX = x2 - Math.cos(angle) * shorten;
+      const endY = y2 - Math.sin(angle) * shorten;
+
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.88;
+      ctx.lineWidth = Math.max(4, sq * 0.11);
+      ctx.lineCap = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(endX - Math.cos(angle) * (headLen * 0.55), endY - Math.sin(angle) * (headLen * 0.55));
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(endX, endY);
+      ctx.lineTo(endX - headLen * Math.cos(angle - Math.PI / 6), endY - headLen * Math.sin(angle - Math.PI / 6));
+      ctx.lineTo(endX - headLen * Math.cos(angle + Math.PI / 6), endY - headLen * Math.sin(angle + Math.PI / 6));
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function canHumanInteract() {
+      if (app.aiThinking || app.openingDemo.active) return false;
+      if (app.reviewMode) {
+        return Boolean(app.drill.active && app.drill.stepPhase === 'await_user' && app.drill.currentState);
+      }
+      if (app.gameEnded) return false;
+      return app.gameState.turn === app.activeHumanSide;
+    }
+
+    function getActiveActionState() {
+      if (app.reviewMode && app.drill.active && app.drill.currentState) {
+        return app.drill.currentState;
+      }
+      return app.gameState;
+    }
+
+    function commitActionMove(move) {
+      if (app.reviewMode && app.drill.active && app.drill.stepPhase === 'await_user') {
+        executeDrillUserMove(move);
+        return;
+      }
+      executePlayerOrAiMove(move);
+    }
+
+    function openPromotionModal(baseMove) {
+      app.pendingPromotionMove = baseMove;
+      const color = getActiveActionState().turn;
+      const modal = document.getElementById('promotionModal');
+      const container = document.getElementById('promotionChoices');
+      container.innerHTML = '';
+
+      for (const pType of ['q', 'r', 'b', 'n']) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'py-3 rounded-xl bg-slate-800 hover:bg-emerald-500/25 border border-slate-700 hover:border-emerald-400 text-3xl transition';
+        btn.textContent = PIECE_GLYPHS[color][pType];
+        btn.addEventListener('click', () => {
+          const chosen = { ...app.pendingPromotionMove, promotion: pType };
+          app.pendingPromotionMove = null;
+          modal.classList.add('hidden');
+          commitActionMove(chosen);
+        });
+        container.appendChild(btn);
+      }
+      modal.classList.remove('hidden');
+    }
+
+    function handleSquareClick(r, c) {
+      if (!canHumanInteract()) return;
+      const activeState = getActiveActionState();
+
+      if (app.selectedSquare) {
+        const matchingMoves = app.legalMovesForSelected.filter(m => m.to.r === r && m.to.c === c);
+        if (matchingMoves.length > 0) {
+          if (matchingMoves[0].promotion) {
+            openPromotionModal(matchingMoves[0]);
+          } else {
+            commitActionMove(matchingMoves[0]);
+          }
+          return;
+        }
+      }
+
+      const piece = activeState.board[r][c];
+      if (piece && piece.color === activeState.turn) {
+        app.selectedSquare = { r, c };
+        app.legalMovesForSelected = getLegalMoves(activeState, r, c);
+      } else {
+        app.selectedSquare = null;
+        app.legalMovesForSelected = [];
+      }
+      renderBoard();
+    }
+
+    canvas.addEventListener('pointerdown', e => {
+      if (!canHumanInteract()) return;
+      const hit = screenToBoard(e.clientX, e.clientY);
+      if (!hit) return;
+      const activeState = getActiveActionState();
+
+      const piece = activeState.board[hit.r][hit.c];
+      if (piece && piece.color === activeState.turn) {
+        canvas.setPointerCapture(e.pointerId);
+        const moves = getLegalMoves(activeState, hit.r, hit.c);
+        app.selectedSquare = { r: hit.r, c: hit.c };
+        app.legalMovesForSelected = moves;
+        app.dragging = {
+          from: { r: hit.r, c: hit.c },
+          piece,
+          x: hit.canvasX,
+          y: hit.canvasY,
+          legalMoves: moves
+        };
+        renderBoard();
+      } else {
+        handleSquareClick(hit.r, hit.c);
+      }
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if (!app.dragging) return;
+      const rect = canvas.getBoundingClientRect();
+      app.dragging.x = e.clientX - rect.left;
+      app.dragging.y = e.clientY - rect.top;
+      renderBoard();
+    });
+
+    canvas.addEventListener('pointerup', e => {
+      if (!app.dragging) return;
+      const dragInfo = app.dragging;
+      app.dragging = null;
+
+      const hit = screenToBoard(e.clientX, e.clientY);
+      if (hit && (hit.r !== dragInfo.from.r || hit.c !== dragInfo.from.c)) {
+        const matchingMoves = dragInfo.legalMoves.filter(m => m.to.r === hit.r && m.to.c === hit.c);
+        if (matchingMoves.length > 0) {
+          if (matchingMoves[0].promotion) {
+            openPromotionModal(matchingMoves[0]);
+          } else {
+            commitActionMove(matchingMoves[0]);
+          }
+          return;
+        }
+      }
+      renderBoard();
+    });
+
+    // =========================================================================
+    // 8. 介面更新、走勢圖與按鈕事件綁定
+    // =========================================================================
+    function formatEvalPawns(cp) {
+      const pawns = (cp || 0) / 100;
+      const sign = pawns > 0 ? '+' : '';
+      return `${sign}${pawns.toFixed(2)}`;
+    }
+
+    function enterReviewAt(idx) {
+      if (app.history.length === 0) return;
+      app.reviewMode = true;
+      app.reviewIndex = Math.max(-1, Math.min(app.history.length - 1, idx));
+      if (app.reviewIndex >= 0 && app.history[app.reviewIndex]?.quality) {
+        initDrillForCurrentReview();
+      } else {
+        clearDrillState();
+      }
+      refreshAllUI();
+    }
+
+    /**
+     * 評估條與走勢圖：覆盤模式下改用 Stockfish 的 cp
+     */
+    function updateEvalBarAndChart() {
+      const dispState = getDisplayedState();
+      let cp;
+      if (app.reviewMode) {
+        if (app.drill.active && app.drill.stepPhase === 'done' && app.drill.opponentReplyEvalCp !== null) {
+          cp = app.drill.opponentReplyEvalCp;
+        } else if (app.reviewIndex >= 0 && app.history[app.reviewIndex]) {
+          const rec = app.history[app.reviewIndex];
+          cp = typeof rec.stockfishAfterCp === 'number' ? rec.stockfishAfterCp : rec.evalAfterCp;
+        } else if (app.history.length > 0 && typeof app.history[0].stockfishBeforeCp === 'number') {
+          cp = app.history[0].stockfishBeforeCp;
+        } else {
+          cp = evaluateBoardWhitePerspective(dispState.board, dispState);
+        }
+      } else {
+        cp = evaluateBoardWhitePerspective(dispState.board, dispState);
+      }
+
+      const clamped = Math.max(-800, Math.min(800, cp));
+      const whitePct = Math.round(50 + (clamped / 800) * 45);
+      const blackPct = 100 - whitePct;
+
+      document.getElementById('evalBarWhite').style.height = `${whitePct}%`;
+      document.getElementById('evalBarBlack').style.height = `${blackPct}%`;
+      document.getElementById('evalBarWhite').textContent = cp >= 0 ? formatEvalPawns(cp) : '';
+      document.getElementById('evalBarBlack').textContent = cp < 0 ? formatEvalPawns(cp) : '';
+
+      updateAccuracyAndEloUI();
+
+      const svg = document.getElementById('evalChartSvg');
+      const summaryEl = document.getElementById('evalChartSummary');
+      svg.innerHTML = '';
+
+      const zeroLine = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      zeroLine.setAttribute('x1', '0');
+      zeroLine.setAttribute('y1', '46');
+      zeroLine.setAttribute('x2', '400');
+      zeroLine.setAttribute('y2', '46');
+      zeroLine.setAttribute('stroke', 'rgba(148,163,184,0.25)');
+      zeroLine.setAttribute('stroke-dasharray', '4 3');
+      svg.appendChild(zeroLine);
+
+      if (app.history.length === 0) {
+        summaryEl.textContent = '尚未有走棋數據';
+        return;
+      }
+
+      const points = app.history.map((rec, idx) => {
+        const x = app.history.length === 1 ? 200 : (idx / (app.history.length - 1)) * 392 + 4;
+        const rawCp = app.reviewMode && typeof rec.stockfishAfterCp === 'number'
+          ? rec.stockfishAfterCp
+          : (rec.evalAfterCp || 0);
+        const cVal = Math.max(-800, Math.min(800, rawCp));
+        const y = 46 - (cVal / 800) * 38;
+        return { x, y, idx, rec };
+      });
+
+      const polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      polyline.setAttribute('fill', 'none');
+      polyline.setAttribute('stroke', '#34d399');
+      polyline.setAttribute('stroke-width', '2.2');
+      polyline.setAttribute('points', points.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+      svg.appendChild(polyline);
+
+      for (const p of points) {
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', p.x.toFixed(1));
+        dot.setAttribute('cy', p.y.toFixed(1));
+        dot.setAttribute('r', app.reviewMode && app.reviewIndex === p.idx ? '5' : '3');
+        dot.setAttribute('fill', app.reviewMode && app.reviewIndex === p.idx ? '#fbbf24' : '#6ee7b7');
+        dot.style.cursor = 'pointer';
+        dot.addEventListener('click', () => enterReviewAt(p.idx));
+        svg.appendChild(dot);
+      }
+
+      summaryEl.textContent = `共 ${app.history.length} 步 · 目前評估 ${formatEvalPawns(cp)}`;
+    }
+
+    function updateAccuracyAndEloUI() {
+      const wEl = document.getElementById('whiteAccuracyVal');
+      const bEl = document.getElementById('blackAccuracyVal');
+      const wEloEl = document.getElementById('whiteEloVal');
+      const bEloEl = document.getElementById('blackEloVal');
+
+      const calcSideStats = side => {
+        const analyzed = app.history.filter(r => r.mover === side && r.quality && typeof r.quality.loss === 'number');
+        if (analyzed.length === 0) return null;
+
+        let winLossSum = 0;
+        let accuracySum = 0;
+        let blunderCount = 0;
+        let mistakeCount = 0;
+        let inaccuracyCount = 0;
+
+        for (const r of analyzed) {
+          const qKey = r.quality.key || 'good';
+          const winLoss = Math.max(0, r.quality.loss);
+          winLossSum += winLoss;
+
+          if (qKey === 'blunder') blunderCount += 1;
+          else if (qKey === 'mistake') mistakeCount += 1;
+          else if (qKey === 'inaccuracy') inaccuracyCount += 1;
+
+          // 依勝率損失換算單步精度（0~100%）
+          const moveAcc = Math.max(0, Math.min(100, 100 - winLoss * 2.2));
+          accuracySum += moveAcc;
+        }
+
+        const avgWinLoss = winLossSum / analyzed.length;
+        const accPct = Math.max(5, Math.min(99.8, accuracySum / analyzed.length));
+
+        const baseFromAccuracy = 250 + Math.pow(accPct / 100, 1.75) * 1950;
+        const lossDrag = Math.min(1150, avgWinLoss * 38);
+        const blunderPenalty = blunderCount * 115;
+        const mistakePenalty = mistakeCount * 48;
+        const inaccuracyPenalty = inaccuracyCount * 14;
+        const rawRating = baseFromAccuracy - lossDrag - blunderPenalty - mistakePenalty - inaccuracyPenalty;
+        const gameRating = Math.round(Math.max(250, Math.min(2650, rawRating)));
+
+        return {
+          accuracyText: `${accPct.toFixed(1)}%`,
+          eloText: `~${gameRating}（粗略估計）`
+        };
+      };
+
+      const wStats = calcSideStats('w');
+      const bStats = calcSideStats('b');
+
+      if (wStats) {
+        wEl.textContent = wStats.accuracyText;
+        wEloEl.textContent = wStats.eloText;
+      } else {
+        wEl.textContent = '—';
+        wEloEl.textContent = '—';
+      }
+
+      if (bStats) {
+        bEl.textContent = bStats.accuracyText;
+        bEloEl.textContent = bStats.eloText;
+      } else {
+        bEl.textContent = '—';
+        bEloEl.textContent = '—';
+      }
+    }
+
+    function updateStatusAndCapturedUI() {
+      const dispState = getDisplayedState();
+      const turnDot = document.getElementById('turnDot');
+      const turnText = document.getElementById('turnStatusText');
+      const stageBadge = document.getElementById('stageBadge');
+
+      if (app.openingDemo.active) {
+        turnDot.className = 'w-3 h-3 rounded-full bg-violet-400 ring-4 ring-violet-400/20';
+        turnText.textContent = `開局示範（${app.openingDemo.stepIndex}/${app.openingDemo.steps.length} 步）`;
+      } else if (app.aiThinking) {
+        turnDot.className = 'w-3 h-3 rounded-full bg-amber-400 animate-pulse ring-4 ring-amber-400/20';
+        turnText.textContent = 'AI 正在思考最佳著法...';
+      } else if (app.reviewMode) {
+        turnDot.className = 'w-3 h-3 rounded-full bg-sky-400 ring-4 ring-sky-400/20';
+        turnText.textContent = '逐著覆盤檢視中';
+      } else if (app.gameEnded) {
+        turnDot.className = 'w-3 h-3 rounded-full bg-rose-400 ring-4 ring-rose-400/20';
+        turnText.textContent = '對局已結束';
+      } else {
+        const isWhiteTurn = dispState.turn === 'w';
+        turnDot.className = isWhiteTurn
+          ? 'w-3 h-3 rounded-full bg-white ring-4 ring-white/15'
+          : 'w-3 h-3 rounded-full bg-slate-900 border border-slate-500 ring-4 ring-slate-500/20';
+        const whoLabel = dispState.turn === app.activeHumanSide ? '您的回合' : 'AI 回合';
+        turnText.textContent = `${isWhiteTurn ? '白棋回合' : '黑棋回合'} · ${whoLabel}`;
+      }
+
+      const stage = detectGameStage(dispState.board);
+      stageBadge.textContent = stage.label;
+
+      const formatCaptured = list => {
+        if (!list || list.length === 0) return '無';
+        const sorted = [...list].sort((a, b) => (PIECE_VALUES[b.type] || 0) - (PIECE_VALUES[a.type] || 0));
+        return sorted.map(p => PIECE_GLYPHS[p.color][p.type]).join(' ');
+      };
+      document.getElementById('capturedByWhite').textContent = formatCaptured(dispState.captured?.w);
+      document.getElementById('capturedByBlack').textContent = formatCaptured(dispState.captured?.b);
+    }
+
+    function updateReviewAndDrillUI() {
+      const modeBadge = document.getElementById('analysisModeBadge');
+      const btnContinue = document.getElementById('btnContinueFromReview');
+      const titleEl = document.getElementById('detailMoveTitle');
+      const qBadge = document.getElementById('detailQualityBadge');
+      const deltaEl = document.getElementById('detailEvalDelta');
+      const bestEl = document.getElementById('detailBestMove');
+      const afterEl = document.getElementById('detailAfterEval');
+      const expEl = document.getElementById('detailExplanation');
+      const drillBar = document.getElementById('drillBar');
+
+      if (!app.reviewMode) {
+        modeBadge.textContent = '對局模式';
+        modeBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-300 border border-slate-700';
+        btnContinue.classList.add('hidden');
+        drillBar.classList.add('hidden');
+
+        if (app.liveAnalysisEnabled && app.history.length > 0) {
+          const latest = app.history[app.history.length - 1];
+          const moveNum = Math.floor(app.history.length / 2) + (latest.mover === 'w' ? 1 : 0);
+          titleEl.textContent = `即時分析 · 第 ${moveNum} 手（${latest.mover === 'w' ? '白' : '黑'}） ${latest.san}`;
+          if (latest.quality) {
+            qBadge.textContent = latest.quality.label;
+            qBadge.className = `px-2 py-0.5 rounded-md text-xs font-semibold ${latest.quality.badgeClass}`;
+            deltaEl.textContent = `著法損失：${latest.quality.loss} cp`;
+          } else {
+            qBadge.textContent = '已記錄';
+            qBadge.className = 'px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-slate-300';
+            deltaEl.textContent = '著法損失：—';
+          }
+          bestEl.textContent = latest.bestMoveSan || '—';
+          afterEl.textContent = formatEvalPawns(latest.evalAfterCp);
+          expEl.textContent = latest.explanation || '已完成本步即時評估。';
+        } else {
+          titleEl.textContent = '尚未進入逐著覆盤';
+          qBadge.textContent = '—';
+          qBadge.className = 'px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-slate-300';
+          deltaEl.textContent = '著法損失：—';
+          bestEl.textContent = '—';
+          afterEl.textContent = formatEvalPawns(evaluateBoardWhitePerspective(app.gameState.board, app.gameState));
+          expEl.textContent = '點擊上方「結束對局並分析」或下方棋譜任一步即可進入逐著覆盤與最佳著法演練。';
+        }
+        return;
+      }
+
+      modeBadge.textContent = '逐著覆盤中';
+      modeBadge.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/40';
+      btnContinue.classList.remove('hidden');
+
+      if (app.reviewIndex < 0 || app.history.length === 0) {
+        titleEl.textContent = '對局起局（第 0 步）';
+        qBadge.textContent = '起局';
+        qBadge.className = 'px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-slate-300';
+        deltaEl.textContent = '著法損失：—';
+        bestEl.textContent = '—';
+        afterEl.textContent = '+0.00';
+        expEl.textContent = '按「下步 ▶」或點擊棋譜任一步開始檢視每一步品質與最佳著法。';
+        drillBar.classList.add('hidden');
+        return;
+      }
+
+      const rec = app.history[app.reviewIndex];
+      const moveNum = Math.floor(app.reviewIndex / 2) + 1;
+      titleEl.textContent = `第 ${moveNum} 步（${rec.mover === 'w' ? '白方' : '黑方'}） ${rec.san}`;
+
+      if (rec.quality) {
+        qBadge.textContent = rec.quality.label;
+        qBadge.className = `px-2 py-0.5 rounded-md text-xs font-semibold ${rec.quality.badgeClass}`;
+        deltaEl.textContent = `著法損失：${rec.quality.loss} cp`;
+      } else {
+        qBadge.textContent = '未分析';
+        qBadge.className = 'px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-800 text-slate-300';
+        deltaEl.textContent = '著法損失：—';
+      }
+
+      bestEl.textContent = rec.bestMoveSan || '—';
+      afterEl.textContent = formatEvalPawns(rec.evalAfterCp);
+      expEl.textContent = rec.explanation || '';
+
+      if (app.drill.active && rec.bestMove) {
+        drillBar.classList.remove('hidden');
+        if (app.drill.stepPhase === 'await_user') {
+          document.getElementById('drillStatusText').textContent =
+            `🎯 演練提示：最佳著法為 ${app.drill.bestMoveSan}（綠色箭頭標示）`;
+          document.getElementById('drillStatusText').className = 'text-xs font-semibold text-emerald-300';
+          document.getElementById('drillFeedbackText').textContent =
+            '您可以在棋盤上直接走出最佳著法（或點擊「一鍵示範最佳著法」），系統會自動顯示對手的最佳應對。';
+        }
+      } else {
+        drillBar.classList.add('hidden');
+      }
+    }
+
+    function updateMoveListUI() {
+      const container = document.getElementById('moveListContainer');
+      const badge = document.getElementById('moveCountBadge');
+      const totalMoves = app.history.length;
+      badge.textContent = `${totalMoves} 著`;
+      container.innerHTML = '';
+
+      if (totalMoves === 0) {
+        container.innerHTML = '<div class="text-slate-500 text-center py-4">尚無走棋紀錄</div>';
+        return;
+      }
+
+      for (let i = 0; i < totalMoves; i += 2) {
+        const moveNo = Math.floor(i / 2) + 1;
+        const wRec = app.history[i];
+        const bRec = app.history[i + 1] || null;
+
+        const row = document.createElement('div');
+        row.className = 'grid grid-cols-12 items-center gap-1.5 py-1 px-1.5 rounded-lg hover:bg-slate-800/50';
+
+        const numSpan = document.createElement('span');
+        numSpan.className = 'col-span-2 text-slate-500 select-none';
+        numSpan.textContent = `${moveNo}.`;
+        row.appendChild(numSpan);
+
+        const makeMoveBtn = (rec, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isSelected = app.reviewMode && app.reviewIndex === idx;
+          const sym = rec.quality && rec.quality.key !== 'good' ? ` ${rec.quality.symbol}` : '';
+          btn.textContent = `${rec.san}${sym}`;
+          btn.className =
+            'col-span-5 text-left px-2 py-1 rounded-md truncate transition ' +
+            (isSelected
+              ? 'bg-amber-400/25 text-amber-200 border border-amber-400/50 font-bold'
+              : 'bg-slate-900/80 text-slate-200 hover:bg-slate-800');
+          btn.addEventListener('click', () => enterReviewAt(idx));
+          return btn;
+        };
+
+        row.appendChild(makeMoveBtn(wRec, i));
+        if (bRec) {
+          row.appendChild(makeMoveBtn(bRec, i + 1));
+        } else {
+          row.appendChild(document.createElement('span'));
+        }
+
+        container.appendChild(row);
+      }
+    }
+
+    function refreshAllUI() {
+      updateStatusAndCapturedUI();
+      updateEvalBarAndChart();
+      updateReviewAndDrillUI();
+      updateMoveListUI();
+      renderBoard();
+    }
+
+    // =========================================================================
+    // 9. 事件監聽器綁定與初始化啟動
+    // =========================================================================
+    function bindEvents() {
+      document.getElementById('btnNewGame').addEventListener('click', () => {
+        startNewGame(app.activeHumanSide);
+        showToast('已開始新對局！', 'success');
+      });
+
+      document.getElementById('btnFlipBoard').addEventListener('click', () => {
+        app.flipped = !app.flipped;
+        renderBoard();
+      });
+
+      // 快捷步進與悔棋
+      document.getElementById('btnQuickUndo').addEventListener('click', undoMove);
+      document.getElementById('btnQuickFirst').addEventListener('click', () => {
+        if (app.openingDemo.active) setOpeningDemoStep(0);
+        else enterReviewAt(-1);
+      });
+      document.getElementById('btnQuickPrev').addEventListener('click', () => {
+        if (app.openingDemo.active) setOpeningDemoStep(app.openingDemo.stepIndex - 1);
+        else enterReviewAt(app.reviewMode ? app.reviewIndex - 1 : app.history.length - 2);
+      });
+      document.getElementById('btnQuickNext').addEventListener('click', () => {
+        if (app.openingDemo.active) setOpeningDemoStep(app.openingDemo.stepIndex + 1);
+        else if (app.reviewMode) enterReviewAt(app.reviewIndex + 1);
+      });
+      document.getElementById('btnQuickLast').addEventListener('click', () => {
+        if (app.openingDemo.active) setOpeningDemoStep(app.openingDemo.steps.length);
+        else if (app.history.length > 0) enterReviewAt(app.history.length - 1);
+      });
+
+      // 右側逐著覆盤步進與演練
+      document.getElementById('btnStepFirst').addEventListener('click', () => enterReviewAt(-1));
+      document.getElementById('btnStepPrev').addEventListener('click', () => {
+        enterReviewAt(app.reviewMode ? app.reviewIndex - 1 : app.history.length - 2);
+      });
+      document.getElementById('btnStepNext').addEventListener('click', () => {
+        if (app.reviewMode) enterReviewAt(app.reviewIndex + 1);
+      });
+      document.getElementById('btnStepLast').addEventListener('click', () => {
+        if (app.history.length > 0) enterReviewAt(app.history.length - 1);
+      });
+      document.getElementById('btnFinishAnalyze').addEventListener('click', () => {
+        if (app.batchAnalyzing) {
+          cancelStockfishReviewAnalysis();
+        } else {
+          finishAndAnalyzeGame();
+        }
+      });
+
+      document.getElementById('btnResetDrill').addEventListener('click', () => {
+        if (app.reviewMode && app.reviewIndex >= 0) {
+          initDrillForCurrentReview();
+          refreshAllUI();
+        }
+      });
+      document.getElementById('btnContinueFromReview').addEventListener('click', continueGameFromCurrentReview);
+      document.getElementById('btnDemoBestMove').addEventListener('click', () => {
+        if (app.drill.active && app.drill.stepPhase === 'await_user' && app.drill.bestMove) {
+          executeDrillUserMove(app.drill.bestMove);
+        }
+      });
+
+      const btnSideWhite = document.getElementById('btnSideWhite');
+      const btnSideBlack = document.getElementById('btnSideBlack');
+      const syncSideButtons = () => {
+        if (app.activeHumanSide === 'w') {
+          btnSideWhite.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition';
+          btnSideBlack.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition';
+        } else {
+          btnSideBlack.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500 text-slate-950 transition';
+          btnSideWhite.className = 'px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-300 hover:text-white transition';
+        }
+      };
+
+      btnSideWhite.addEventListener('click', () => {
+        syncSideButtons();
+        startNewGame('w');
+        syncSideButtons();
+        showToast('已切換為執白對弈。', 'info');
+      });
+
+      btnSideBlack.addEventListener('click', () => {
+        app.activeHumanSide = 'b';
+        syncSideButtons();
+        startNewGame('b');
+        showToast('已切換為執黑對弈，棋盤已翻轉並由 AI 走白棋。', 'info');
+      });
+
+      const btnLive = document.getElementById('btnToggleLiveAnalysis');
+      btnLive.addEventListener('click', () => {
+        app.liveAnalysisEnabled = !app.liveAnalysisEnabled;
+        btnLive.setAttribute('aria-pressed', String(app.liveAnalysisEnabled));
+        if (app.liveAnalysisEnabled) {
+          btnLive.textContent = '已開啟';
+          btnLive.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 text-slate-950 border border-emerald-400 transition shrink-0';
+          for (const rec of app.history) {
+            if (!rec.quality) analyzeSingleHistoryRecord(rec);
+          }
+          refreshAllUI();
+          showToast('已開啟「對局中每步即時分析」。', 'success');
+        } else {
+          btnLive.textContent = '已關閉';
+          btnLive.className = 'px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700 transition shrink-0';
+          refreshAllUI();
+          showToast('已關閉「對局中每步即時分析」。', 'info');
+        }
+      });
+
+      const depthSlider = document.getElementById('depthSlider');
+      const depthLabel = document.getElementById('depthValueLabel');
+      depthSlider.addEventListener('input', () => {
+        app.aiDepth = Number(depthSlider.value) || 3;
+        depthLabel.textContent = `${app.aiDepth} 層`;
+      });
+
+      const pgnModal = document.getElementById('pgnModal');
+      const pgnTextarea = document.getElementById('pgnTextarea');
+      document.getElementById('btnOpenPgn').addEventListener('click', () => pgnModal.classList.remove('hidden'));
+      document.getElementById('btnClosePgn').addEventListener('click', () => pgnModal.classList.add('hidden'));
+      document.getElementById('btnCancelPgn').addEventListener('click', () => pgnModal.classList.add('hidden'));
+
+      document.getElementById('btnSamplePgn1').addEventListener('click', () => {
+        pgnTextarea.value = '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4 exd4 6. cxd4 Bb4+ 7. Bd2 Bxd2+ 8. Nbxd2 d5 9. exd5 Nxd5 10. O-O O-O 11. Re1';
+      });
+      document.getElementById('btnSamplePgn2').addEventListener('click', () => {
+        pgnTextarea.value = '1. e4 c6 2. d4 d5 3. Nd2 dxe4 4. Nxe4 Nf6 5. Ng5 h6 6. Nxf7 Kxf7 7. Nf3';
+      });
+
+      const timeSlider = document.getElementById('timeLimitSlider');
+      const timeLabel = document.getElementById('timeLimitValueLabel');
+      timeSlider.addEventListener('input', () => {
+        app.aiTimeLimitMs = Number(timeSlider.value) || 1200;
+        timeLabel.textContent = `${(app.aiTimeLimitMs / 1000).toFixed(1)}s`;
+      });
+
+      document.getElementById('btnParseAndAnalyzePgn').addEventListener('click', async () => {
+        try {
+          const raw = pgnTextarea.value.trim();
+          if (!raw) {
+            showToast('請先貼上 PGN 棋譜內容。', 'error');
+            return;
+          }
+          exitOpeningDemoMode();
+          clearDrillState();
+          app.aiThinking = false;
+          app.pendingPromotionMove = null;
+
+          const { history, finalState } = parsePgnToHistory(raw);
+          if (history.length === 0) {
+            showToast('PGN 中未找到任何有效走法。', 'error');
+            return;
+          }
+
+          const resultMatch = raw.match(/\[Result\s+"(1-0|0-1|1\/2-1\/2)"\]/i) || raw.match(/\b(1-0|0-1|1\/2-1\/2)\s*$/);
+          const pgnResult = resultMatch ? resultMatch[1] : null;
+          const lastRec = history[history.length - 1];
+          const endedByCheckmate = Boolean(lastRec && lastRec.san && lastRec.san.endsWith('#'));
+
+          app.history = history;
+          app.gameState = finalState;
+          app.lastMove = history[history.length - 1].move;
+          app.gameEnded = true;
+          pgnModal.classList.add('hidden');
+          if (typeof resizeCanvas === 'function') resizeCanvas();
+          refreshAllUI();
+
+          await finishAndAnalyzeGame();
+
+          if (pgnResult && !endedByCheckmate && (pgnResult === '1-0' || pgnResult === '0-1')) {
+            const winnerText = pgnResult === '1-0' ? '白方勝（1-0）' : '黑方勝（0-1）';
+            showToast(
+              `PGN 解析完成（共 ${history.length} 著），結果為 ${winnerText}（最後一步未將死，通常為對手投降或超時）。`,
+              'success'
+            );
+          }
+        } catch (err) {
+          app.batchAnalyzing = false;
+          refreshAllUI();
+          showToast(`PGN 解析失敗：${err.message}`, 'error');
+        }
+      });
+
+      const fenModal = document.getElementById('fenModal');
+      const fenTextarea = document.getElementById('fenTextarea');
+      document.getElementById('btnOpenFen').addEventListener('click', () => fenModal.classList.remove('hidden'));
+      document.getElementById('btnCloseFen').addEventListener('click', () => fenModal.classList.add('hidden'));
+      document.getElementById('btnCancelFen').addEventListener('click', () => fenModal.classList.add('hidden'));
+
+      document.getElementById('btnSampleFen1').addEventListener('click', () => {
+        fenTextarea.value = 'r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/3P1N2/PPP2PPP/RNBQ1RK1 w kq - 2 6';
+      });
+      document.getElementById('btnSampleFen2').addEventListener('click', () => {
+        fenTextarea.value = '8/5pk1/6p1/8/3R4/6P1/5P1P/6K1 w - - 0 38';
+      });
+
+      document.getElementById('btnParseAndAnalyzeFen').addEventListener('click', async () => {
+        try {
+          const raw = fenTextarea.value.trim();
+          if (!raw) {
+            showToast('請先貼上 FEN 局面字串。', 'error');
+            return;
+          }
+          exitOpeningDemoMode();
+          clearDrillState();
+          app.reviewMode = false;
+          app.reviewIndex = -1;
+          app.aiThinking = false;
+          app.pendingPromotionMove = null;
+          app.history = [];
+          app.lastMove = null;
+          app.gameEnded = false;
+
+          const parsedState = parseFenToGameState(raw);
+          app.gameState = parsedState;
+          app.activeHumanSide = parsedState.turn;
+          syncSideButtons();
+
+          const evalRes = await runSearchInWorker(
+            parsedState,
+            Math.min(4, Math.max(2, app.aiDepth)),
+            Math.min(600, Math.max(200, app.aiTimeLimitMs))
+          );
+          const bestSan = evalRes.move ? moveToSan(parsedState, evalRes.move) : '無';
+          document.getElementById('engineStatsText').textContent =
+            `深度 ${evalRes.reachedDepth}/${app.aiDepth} · 耗時 ${evalRes.elapsedMs}ms · 評估 ${formatEvalPawns(evalRes.evalCp)} · 建議 ${bestSan}`;
+
+          fenModal.classList.add('hidden');
+          if (typeof resizeCanvas === 'function') resizeCanvas();
+          refreshAllUI();
+          showToast(`已載入 FEN 局面！目前評估 ${formatEvalPawns(evalRes.evalCp)}，建議著法：${bestSan}。`, 'success');
+        } catch (err) {
+          showToast(`FEN 解析失敗：${err.message}`, 'error');
+        }
+      });
+
+      const openingsModal = document.getElementById('openingsModal');
+      document.getElementById('btnOpenOpenings').addEventListener('click', () => {
+        renderOpeningsModalList();
+        openingsModal.classList.remove('hidden');
+      });
+      document.getElementById('btnCloseOpenings').addEventListener('click', () => openingsModal.classList.add('hidden'));
+      document.getElementById('btnOpeningPrev').addEventListener('click', () => setOpeningDemoStep(app.openingDemo.stepIndex - 1));
+      document.getElementById('btnOpeningNext').addEventListener('click', () => setOpeningDemoStep(app.openingDemo.stepIndex + 1));
+      document.getElementById('btnOpeningPlayToggle').addEventListener('click', toggleOpeningAutoPlay);
+      document.getElementById('btnOpeningPlayFromHere').addEventListener('click', playFromCurrentOpeningDemo);
+
+      window.addEventListener('resize', resizeCanvas);
+      if (typeof ResizeObserver !== 'undefined') {
+        const boardWrapper = document.getElementById('boardWrapper');
+        if (boardWrapper) {
+          const ro = new ResizeObserver(() => resizeCanvas());
+          ro.observe(boardWrapper);
+        }
+      }
+    }
+
+    function initApp() {
+      bindEvents();
+      resizeCanvas();
+      refreshAllUI();
+      requestAnimationFrame(() => resizeCanvas());
+    }
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+
+    window.addEventListener('load', () => {
+      resizeCanvas();
+      renderBoard();
+    });
+  </script>
+</body>
+</html>
