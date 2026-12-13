@@ -82,6 +82,17 @@
     </div>
   </div>
 
+  <!-- 手機/GitHub 除錯錯誤紀錄列 -->
+  <div id="debugLogPanel" class="hidden max-w-[1440px] mx-auto px-3 sm:px-6 pt-2">
+    <div class="rounded-xl border border-rose-500/50 bg-rose-950/90 p-3 text-xs text-rose-100 space-y-1.5">
+      <div class="flex items-center justify-between gap-2 font-bold">
+        <span>🛠️ 執行錯誤紀錄（手機/GitHub 除錯）</span>
+        <button id="btnClearDebugLog" type="button" class="px-2 py-0.5 rounded bg-rose-900 hover:bg-rose-800 text-rose-100 text-[11px]">清除</button>
+      </div>
+      <div id="debugLogList" class="max-h-28 overflow-y-auto font-mono text-[11px] space-y-1 whitespace-pre-wrap break-all"></div>
+    </div>
+  </div>
+
   <!-- 主內容區 -->
   <main class="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
     <!-- 左側：棋盤與形勢條（7 欄） -->
@@ -3979,10 +3990,35 @@
 
     window.addEventListener('error', e => {
       console.error('全域執行錯誤：', e.error || e.message);
+      const panel = document.getElementById('debugLogPanel');
+      const list = document.getElementById('debugLogList');
+      if (panel && list) {
+        panel.classList.remove('hidden');
+        const line = document.createElement('div');
+        line.textContent = `[error] ${e.message || '未知錯誤'} (${e.filename || ''}:${e.lineno || ''})`;
+        list.appendChild(line);
+      }
     });
 
     window.addEventListener('unhandledrejection', e => {
       console.error('未捕捉的 Promise 錯誤：', e.reason);
+      const panel = document.getElementById('debugLogPanel');
+      const list = document.getElementById('debugLogList');
+      if (panel && list) {
+        panel.classList.remove('hidden');
+        const line = document.createElement('div');
+        line.textContent = `[promise] ${e.reason && e.reason.message ? e.reason.message : String(e.reason)}`;
+        list.appendChild(line);
+      }
+    });
+
+    document.addEventListener('click', e => {
+      if (e.target && e.target.id === 'btnClearDebugLog') {
+        const panel = document.getElementById('debugLogPanel');
+        const list = document.getElementById('debugLogList');
+        if (list) list.innerHTML = '';
+        if (panel) panel.classList.add('hidden');
+      }
     });
 
     if (document.readyState === 'loading') {
