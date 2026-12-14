@@ -1258,7 +1258,7 @@
       configureEngineOptions(worker, jsText = '') {
         const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
         const memGb = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
-        const hashMb = memGb !== null ? (memGb <= 4 ? 64 : 128) : (isMobileUa ? 64 : 128);
+        const hashMb = isMobileUa ? 16 : (memGb !== null && memGb <= 4 ? 32 : 64);
         worker.postMessage(`setoption name Hash value ${hashMb}`);
 
         const isMultiThreaded =
@@ -4442,7 +4442,6 @@
         bindEvents();
         resetGameState();
         syncLiveHintButtonUI();
-        void requestLiveHint();
       } catch (err) {
         showToast(`初始化錯誤：${err.message || err}`, 'error');
       }
