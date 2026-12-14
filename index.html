@@ -3194,6 +3194,40 @@
       ctx.restore();
     }
 
+    // 各裝置的西洋棋符號字型位置不一（iOS 會偏右），改用實際像素量出水平偏移
+    const glyphOffsetCache = new Map();
+
+    function getGlyphOffsetX(glyph, font, sqSize) {
+      const key = `${font}|${glyph}`;
+      if (glyphOffsetCache.has(key)) return glyphOffsetCache.get(key);
+
+      const dim = Math.ceil(sqSize * 3);
+      const probe = document.createElement('canvas');
+      probe.width = dim;
+      probe.height = dim;
+      const pctx = probe.getContext('2d', { willReadFrequently: true });
+      if (!pctx) return 0;
+      pctx.font = font;
+      pctx.textAlign = 'center';
+      pctx.textBaseline = 'middle';
+      pctx.fillText(glyph, dim / 2, dim / 2);
+
+      const data = pctx.getImageData(0, 0, dim, dim).data;
+      let minX = dim;
+      let maxX = -1;
+      for (let y = 0; y < dim; y++) {
+        for (let x = 0; x < dim; x++) {
+          if (data[(y * dim + x) * 4 + 3] > 32) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+          }
+        }
+      }
+      const offset = maxX < 0 ? 0 : dim / 2 - (minX + maxX + 1) / 2;
+      glyphOffsetCache.set(key, offset);
+      return offset;
+    }
+
     function renderBoard() {
       const canvas = document.getElementById('chessCanvas');
       if (!canvas) return;
@@ -3268,10 +3302,10 @@
           const piece = disp.board[r][c];
           if (!piece) continue;
           const v = toVisual(r, c);
-          const cx = (v.vc + 0.5) * sqSize - sqSize * 0.015;
           const cy = (v.vr + 0.5) * sqSize + sqSize * 0.025;
           const solidGlyph = SOLID_PIECE_GLYPHS[piece[1]] || piece[1];
           const glyph = `${solidGlyph}\uFE0E`;
+          const cx = (v.vc + 0.5) * sqSize + getGlyphOffsetX(glyph, ctx.font, sqSize);
 
           if (piece[0] === 'w') {
             ctx.fillStyle = '#f8fafc';
