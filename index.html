@@ -1624,15 +1624,18 @@
       const memGb = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
       const hw = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0
         ? navigator.hardwareConcurrency : 2;
-      const cap = isMobileUa ? 2 : (memGb !== null && memGb <= 4 ? 2 : 4);
+      const cap = isMobileUa ? 2 : (memGb !== null && memGb <= 4 ? 2 : 6);
       return Math.max(1, Math.min(cap, hw - 1));
     }
+
+    let analysisPoolPromise = null;
 
     function disposePoolExtras() {
       for (const c of analysisPoolExtras) {
         try { c.dispose(); } catch (_) {}
       }
       analysisPoolExtras = [];
+      analysisPoolPromise = null;
     }
 
     function stopAllEngines() {
@@ -1641,20 +1644,32 @@
       }
     }
 
-    async function createAnalysisPool(count) {
-      disposePoolExtras();
-      const made = [];
-      const tasks = [];
-      for (let i = 0; i < count; i++) {
-        const c = new Stockfish19LiteClient({ hashMb: 16 });
-        tasks.push(
-          c.initEngine().then(() => { made.push(c); }).catch(() => { try { c.dispose(); } catch (_) {} })
-        );
-      }
-      await Promise.all(tasks);
-      analysisPoolExtras = made;
-      return made;
+    // 只建立一次，之後的覆盤直接重用；頁面閒置時就會預先啟動
+    function ensureAnalysisPool(count) {
+      if (analysisPoolPromise) return analysisPoolPromise;
+      analysisPoolPromise = (async () => {
+        const made = [];
+        const tasks = [];
+        for (let i = 0; i < count; i++) {
+          const c = new Stockfish19LiteClient({ hashMb: 16 });
+          tasks.push(
+            c.initEngine().then(() => { made.push(c); }).catch(() => { try { c.dispose(); } catch (_) {} })
+          );
+        }
+        await Promise.all(tasks);
+        analysisPoolExtras = made;
+        return made;
+      })();
+      return analysisPoolPromise;
     }
+
+    window.addEventListener('load', () => {
+      setTimeout(() => {
+        stockfishClient.initEngine()
+          .then(() => ensureAnalysisPool(getAnalysisPoolSize() - 1))
+          .catch(() => { analysisPoolPromise = null; });
+      }, 1500);
+    });
 
     // =========================================================================
     // 6. 覆盤評估、戰術偵測與逐著解釋生成
@@ -2629,7 +2644,6 @@
       currentAnalysisStepContext = '';
       syncCancelAnalyzeButtonUI();
       stopAllEngines();
-      disposePoolExtras();
       const analyzeBtn = document.getElementById('btnFinishAnalyze');
       if (analyzeBtn) {
         analyzeBtn.textContent = '結束對局並分析';
@@ -2960,8 +2974,8 @@
         if (appState.analysisRunId !== runId) return;
 
         stockfishClient.newGame();
-        const extras = await createAnalysisPool(getAnalysisPoolSize() - 1);
-        if (appState.analysisRunId !== runId) { disposePoolExtras(); return; }
+        const extras = await ensureAnalysisPool(getAnalysisPoolSize() - 1);
+        if (appState.analysisRunId !== runId) return;
         const analysisClients = [stockfishClient, ...extras];
         analysisClients.forEach(c => c.newGame());
         const depthCfg = getDepthConfig();
@@ -3195,7 +3209,6 @@
 
           records = rebuildAllRecords();
         }
-        disposePoolExtras();
 
         if (appState.analysisRunId !== runId) return;
 
