@@ -424,7 +424,19 @@
       ['e4', 'e5', 'Nc3', 'Nf6', 'f4', 'd5', 'fxe5', 'Nxe4'],
       ['d4', 'd5', 'c4', 'c6', 'Nf3', 'Nf6', 'Nc3', 'dxc4', 'a4', 'Bf5'],
       ['d4', 'd5', 'Nf3', 'Nf6', 'Bf4', 'e6', 'e3', 'c5', 'c3'],
-      ['d4', 'Nf6', 'c4', 'e6', 'Nc3', 'Bb4', 'e3', 'O-O']
+      ['d4', 'Nf6', 'c4', 'e6', 'Nc3', 'Bb4', 'e3', 'O-O'],
+      ['e4', 'e5', 'Nf3', 'Nf6', 'Nxe5', 'd6', 'Nf3', 'Nxe4', 'd4', 'd5'],
+      ['e4', 'e5', 'Nf3', 'Nc6', 'Nc3', 'Nf6', 'Bb5', 'Bb4'],
+      ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'b4', 'Bxb4', 'c3', 'Ba5'],
+      ['e4', 'Nf6', 'e5', 'Nd5', 'd4', 'd6', 'Nf3'],
+      ['e4', 'g6', 'd4', 'Bg7', 'Nc3', 'd6'],
+      ['d4', 'd5', 'c4', 'dxc4', 'Nf3', 'Nf6', 'e3', 'e6', 'Bxc4', 'c5'],
+      ['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'd5', 'cxd5', 'Nxd5', 'e4', 'Nxc3'],
+      ['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'b6', 'g3', 'Bb7', 'Bg2', 'Be7'],
+      ['d4', 'Nf6', 'c4', 'e6', 'g3', 'd5', 'Bg2', 'Be7', 'Nf3', 'O-O'],
+      ['d4', 'Nf6', 'c4', 'c5', 'd5', 'e6', 'Nc3', 'exd5', 'cxd5', 'd6'],
+      ['d4', 'f5', 'g3', 'Nf6', 'Bg2', 'g6', 'Nf3', 'Bg7'],
+      ['f4', 'd5', 'Nf3', 'Nf6', 'e3', 'g6']
     ];
 
     const OPENING_BOOK_NAMES = [
@@ -444,7 +456,19 @@
       '維也納開局（Vienna Game）',
       '斯拉夫防禦（Slav Defense）',
       '倫敦體系（London System）',
-      '尼姆佐印度防禦（Nimzo-Indian Defense）'
+      '尼姆佐印度防禦（Nimzo-Indian Defense）',
+      '俄羅斯防禦（Petrov Defense）',
+      '四馬開局（Four Knights Game）',
+      '伊文斯棄兵（Evans Gambit）',
+      '阿廖欣防禦（Alekhine Defense）',
+      '現代防禦（Modern Defense）',
+      '接受后翼棄兵（Queen\'s Gambit Accepted）',
+      '格林菲爾德防禦（Grünfeld Defense）',
+      '后翼印度防禦（Queen\'s Indian Defense）',
+      '加泰隆尼亞開局（Catalan Opening）',
+      '別諾尼防禦（Benoni Defense）',
+      '荷蘭防禦（Dutch Defense）',
+      '伯德開局（Bird\'s Opening）'
     ];
 
     // 陷阱僅供示範，不列入開局庫，錯著才能照常被評分
@@ -456,7 +480,8 @@
       { name: '英格倫棄兵陷阱（Englund Gambit Trap）', moves: ['d4', 'e5', 'dxe5', 'Nc6', 'Nf3', 'Qe7', 'Bf4', 'Qb4+', 'Bd2', 'Qxb2', 'Bc3', 'Bb4', 'Qd2', 'Bxc3', 'Qxc3', 'Qc1#'] },
       { name: '大象陷阱（Elephant Trap）', moves: ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5', 'Nbd7', 'cxd5', 'exd5', 'Nxd5', 'Nxd5', 'Bxd8', 'Bb4+', 'Qd2', 'Bxd2+', 'Kxd2', 'Kxd8'] },
       { name: '卡羅康悶殺（Caro-Kann Smothered Mate）', moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Nd7', 'Qe2', 'Ngf6', 'Nd6#'] },
-      { name: '炸肝攻擊（Fried Liver Attack）', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5', 'd5', 'exd5', 'Nxd5', 'Nxf7', 'Kxf7', 'Qf3+'] }
+      { name: '炸肝攻擊（Fried Liver Attack）', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5', 'd5', 'exd5', 'Nxd5', 'Nxf7', 'Kxf7', 'Qf3+'] },
+      { name: '外星人棄兵（Alien Gambit）', moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Nf6', 'Ng5', 'h6', 'Nxf7', 'Kxf7', 'Nf3'] }
     ];
 
     const appState = {
