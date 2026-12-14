@@ -1685,6 +1685,49 @@
 
     // 妙著用：只看「我方這步 + 對手立刻的回應」，被吃走的子力比我方吃到的多，
     // 而且我方下一步不是在同一格直接吃回來（那只是交換），就視為「先棄子」。
+    // 妙著用（靜態）：我方走完後，對手有沒有「白吃」的大子可吃？
+    // 走之前就能白吃的不算（不是這步造成的）。回應不一定是引擎首選，
+    // 例如 axb5 打開 a 線讓 Qxa8 可吃車，但吃了會被反殺。
+    function calcHangingNet(state, victimColor) {
+      const attackerColor = victimColor === 'w' ? 'b' : 'w';
+      const st = {
+        board: cloneBoard(state.board),
+        turn: attackerColor,
+        castling: { wK: false, wQ: false, bK: false, bQ: false },
+        enPassant: null
+      };
+      const result = new Map();
+      for (const m of generateLegalMoves(st)) {
+        if (!(m.captured || m.isEnPassant)) continue;
+        const capPiece = m.captured || `${victimColor}P`;
+        if (capPiece[1] === 'K') continue;
+        const v = PIECE_VALUES[capPiece[1].toLowerCase()] || 0;
+        const a = PIECE_VALUES[m.piece[1].toLowerCase()] || 0;
+        const after = applyMoveToState(st, m);
+        const recapturable = isSquareAttacked(after.board, m.to.r, m.to.c, victimColor);
+        const net = recapturable ? Math.max(0, v - a) : v;
+        const key = `${m.to.r},${m.to.c}`;
+        result.set(key, Math.max(result.get(key) || 0, net));
+      }
+      return result;
+    }
+
+    function calcHangingSacrifice(beforeState, afterState, playedMove, mover) {
+      let gained = 0;
+      if (playedMove && (playedMove.captured || playedMove.isEnPassant)) {
+        const p = playedMove.captured || `${mover === 'w' ? 'b' : 'w'}P`;
+        if (p[1] !== 'K') gained = PIECE_VALUES[p[1].toLowerCase()] || 0;
+      }
+      const beforeMap = calcHangingNet({ ...beforeState, board: beforeState.board }, mover);
+      const afterMap = calcHangingNet(afterState, mover);
+      let best = 0;
+      for (const [key, net] of afterMap.entries()) {
+        if ((beforeMap.get(key) || 0) >= 150) continue;
+        if (net > best) best = net;
+      }
+      return Math.max(0, best - gained);
+    }
+
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 15;
 
@@ -2708,13 +2751,13 @@
         const secondMv = beforeEvalRes.secondBestUci ? uciToMove(mItem.beforeState, beforeEvalRes.secondBestUci) : null;
         secondSan = secondMv ? formatSan(mItem.beforeState, secondMv) : '';
       }
-      const prevItem = stepIndex > 0 ? moves[stepIndex - 1] : null;
       const isRecapture = Boolean(
-        prevItem &&
-        (prevItem.move.captured || prevItem.move.isEnPassant) &&
         (mItem.move.captured || mItem.move.isEnPassant) &&
-        prevItem.move.to.r === mItem.move.to.r &&
-        prevItem.move.to.c === mItem.move.to.c
+        moves.slice(Math.max(0, stepIndex - 4), stepIndex).some(pm =>
+          (pm.move.captured || pm.move.isEnPassant) &&
+          pm.move.to.r === mItem.move.to.r &&
+          pm.move.to.c === mItem.move.to.c
+        )
       );
       const onlyMoveNote = onlyMoveGap >= GREAT_ONLY_MOVE_GAP && !isRecapture
         ? `唯一好著：次佳${secondSan ? ' ' + secondSan : '著法'} 的勝率比此步低約 ${onlyMoveGap.toFixed(0)}%。`
@@ -2727,12 +2770,19 @@
         afterEvalRes.pvUciList || [],
         mover
       );
-      const { sacNet } = calcFirstPlySacrifice(
+      const sacNetPv = calcFirstPlySacrifice(
         mItem.afterState,
         mItem.move,
         afterEvalRes.pvUciList || [],
         mover
+      ).sacNet;
+      const sacNetHang = calcHangingSacrifice(
+        mItem.beforeState,
+        mItem.afterState,
+        mItem.move,
+        mover
       );
+      const sacNet = Math.max(sacNetPv, sacNetHang);
 
       const rating = classifyMoveRating({
         isBook,
@@ -2796,6 +2846,7 @@
         timedOutPartial,
         isBestMove,
         onlyMoveGap,
+        sacNet,
         rating,
         explanation,
         quality: {
@@ -4017,7 +4068,7 @@
         appState.engineLabelText || '本次使用的引擎：尚未分析',
         ...recs.map(r => {
           const accStr = typeof r.quality?.moveAccuracy === 'number' ? `${r.quality.moveAccuracy.toFixed(1)}%` : '—';
-          return `#${r.step} ${r.san} (${r.mover}) | rating=${r.rating} | loss=${(r.quality?.loss ?? 0).toFixed(1)}% | acc=${accStr} | cpLoss=${r.quality?.cpLoss ?? 0} | best=${r.bestMove} | depth=${r.beforeDepth}/${r.afterDepth}${r.timedOutPartial ? '(逾時取部分結果)' : ''}`;
+          return `#${r.step} ${r.san} (${r.mover}) | rating=${r.rating} | loss=${(r.quality?.loss ?? 0).toFixed(1)}% | acc=${accStr} | cpLoss=${r.quality?.cpLoss ?? 0} | gap=${(r.onlyMoveGap ?? 0).toFixed(0)} | sac=${r.sacNet ?? 0} | best=${r.bestMove} | depth=${r.beforeDepth}/${r.afterDepth}${r.timedOutPartial ? '(逾時取部分結果)' : ''}`;
         })
       ];
       const text = lines.join('\n');
