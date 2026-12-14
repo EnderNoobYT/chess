@@ -1247,7 +1247,8 @@
     // 5. Stockfish 19 Lite 載入器與 UCI 評估
     // =========================================================================
     class Stockfish19LiteClient {
-      constructor() {
+      constructor(opts = {}) {
+        this.opts = opts;
         this.worker = null;
         this.scriptUrl = null;
         this.sourceInfo = null;
@@ -1258,7 +1259,7 @@
       configureEngineOptions(worker, jsText = '') {
         const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
         const memGb = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
-        const hashMb = isMobileUa ? 16 : (memGb !== null && memGb <= 4 ? 32 : 64);
+        const hashMb = this.opts.hashMb || (isMobileUa ? 16 : (memGb !== null && memGb <= 4 ? 32 : 64));
         worker.postMessage(`setoption name Hash value ${hashMb}`);
 
         const isMultiThreaded =
@@ -1282,7 +1283,19 @@
         }
       }
 
-      async verifySourceAssets(source) {
+      verifySourceAssets(source) {
+        // 多個引擎共用同一份下載結果，避免重複抓 JS/WASM
+        const cache = Stockfish19LiteClient._assetCache;
+        const k = source.baseUrl;
+        if (!cache.has(k)) {
+          const p = this._fetchSourceAssets(source);
+          cache.set(k, p);
+          p.catch(() => cache.delete(k));
+        }
+        return cache.get(k);
+      }
+
+      async _fetchSourceAssets(source) {
         const base = source.baseUrl.endsWith('/') ? source.baseUrl : `${source.baseUrl}/`;
         const jsUrl = `${base}${STOCKFISH_JS_FILE}`;
         const wasmUrl = `${base}${STOCKFISH_WASM_FILE}`;
@@ -1599,7 +1612,49 @@
       }
     }
 
+    Stockfish19LiteClient._assetCache = new Map();
+
     const stockfishClient = new Stockfish19LiteClient();
+
+    // 覆盤用的額外引擎（與 stockfishClient 一起並行分析不同局面）
+    let analysisPoolExtras = [];
+
+    function getAnalysisPoolSize() {
+      const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+      const memGb = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
+      const hw = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0
+        ? navigator.hardwareConcurrency : 2;
+      const cap = isMobileUa ? 2 : (memGb !== null && memGb <= 4 ? 2 : 4);
+      return Math.max(1, Math.min(cap, hw - 1));
+    }
+
+    function disposePoolExtras() {
+      for (const c of analysisPoolExtras) {
+        try { c.dispose(); } catch (_) {}
+      }
+      analysisPoolExtras = [];
+    }
+
+    function stopAllEngines() {
+      for (const c of [stockfishClient, ...analysisPoolExtras]) {
+        try { c.worker?.postMessage('stop'); } catch (_) {}
+      }
+    }
+
+    async function createAnalysisPool(count) {
+      disposePoolExtras();
+      const made = [];
+      const tasks = [];
+      for (let i = 0; i < count; i++) {
+        const c = new Stockfish19LiteClient({ hashMb: 16 });
+        tasks.push(
+          c.initEngine().then(() => { made.push(c); }).catch(() => { try { c.dispose(); } catch (_) {} })
+        );
+      }
+      await Promise.all(tasks);
+      analysisPoolExtras = made;
+      return made;
+    }
 
     // =========================================================================
     // 6. 覆盤評估、戰術偵測與逐著解釋生成
@@ -2573,9 +2628,8 @@
       stopAnalysisProgressTimer();
       currentAnalysisStepContext = '';
       syncCancelAnalyzeButtonUI();
-      try {
-        stockfishClient.worker?.postMessage('stop');
-      } catch (_) {}
+      stopAllEngines();
+      disposePoolExtras();
       const analyzeBtn = document.getElementById('btnFinishAnalyze');
       if (analyzeBtn) {
         analyzeBtn.textContent = '結束對局並分析';
@@ -2906,8 +2960,12 @@
         if (appState.analysisRunId !== runId) return;
 
         stockfishClient.newGame();
+        const extras = await createAnalysisPool(getAnalysisPoolSize() - 1);
+        if (appState.analysisRunId !== runId) { disposePoolExtras(); return; }
+        const analysisClients = [stockfishClient, ...extras];
+        analysisClients.forEach(c => c.newGame());
         const depthCfg = getDepthConfig();
-        appState.engineLabelText = `${sourceInfo.label}（${depthCfg.label} ${depthCfg.baseDepth}/${depthCfg.deepDepth}）`;
+        appState.engineLabelText = `${sourceInfo.label}（${depthCfg.label} ${depthCfg.baseDepth}/${depthCfg.deepDepth}，${analysisClients.length} 引擎並行）`;
         appState.analysisSource = 'stockfish';
         appState.analysisErrorMessage = '';
 
@@ -2937,26 +2995,11 @@
           }
         }
 
-        const ensureFenAtDepth = async (fenKey, depth, phaseName, currentIdx, totalCount) => {
+        const ensureFenAtDepth = async (fenKey, depth, client, multiPv, force = false) => {
           if (appState.analysisRunId !== runId) return null;
-          const moveLabel = fenMoveLabelMap.get(fenKey) || '';
-          currentAnalysisStepContext = moveLabel;
-          appState.analysisProgress.phase = phaseName;
-          appState.analysisProgress.current = currentIdx;
-          appState.analysisProgress.total = totalCount;
-          appState.analysisProgress.depth = depth;
-          appState.analysisProgress.currentSan = moveLabel;
-          updateAnalysisProgressUI();
-          await new Promise(r => setTimeout(r, 0));
-          if (appState.analysisRunId !== runId) return null;
-
-          const existing = getCachedEvalAtOrAboveDepth(fenKey, depth);
-          if (existing) {
-            appState.analysisProgress.current = currentIdx + 1;
-            updateAnalysisProgressUI();
-            await new Promise(r => setTimeout(r, 0));
-            if (appState.analysisRunId !== runId) return null;
-            return existing;
+          if (!force) {
+            const existing = getCachedEvalAtOrAboveDepth(fenKey, depth);
+            if (existing) return existing;
           }
 
           const cacheKey = `${fenKey}@d${depth}`;
@@ -2964,15 +3007,15 @@
           let res = null;
           let fallbackDepth8 = false;
           try {
-            res = await stockfishClient.evaluateFen(fenStr, depth, 2);
+            res = await client.evaluateFen(fenStr, depth, multiPv);
           } catch (firstErr) {
             if (appState.analysisRunId !== runId) return null;
             try {
-              res = await stockfishClient.evaluateFen(fenStr, depth, 2);
+              res = await client.evaluateFen(fenStr, depth, multiPv);
             } catch (secondErr) {
               if (appState.analysisRunId !== runId) return null;
               const fbDepth = Math.min(8, depth);
-              res = await stockfishClient.evaluateFen(fenStr, fbDepth, 2);
+              res = await client.evaluateFen(fenStr, fbDepth, multiPv);
               fallbackDepth8 = true;
             }
           }
@@ -2991,20 +3034,83 @@
               globalFenEvalCache.set(`${fenKey}@d${effectiveDepth}`, entry);
             }
           }
-
-          appState.analysisProgress.current = currentIdx + 1;
-          updateAnalysisProgressUI();
-          await new Promise(r => setTimeout(r, 0));
-          if (appState.analysisRunId !== runId) return null;
           return entry;
         };
 
+        // 把一批局面分給所有引擎同時搜尋（誰先做完誰先拿下一個）
+        const runBatch = async (items, phaseName, force = false) => {
+          if (items.length === 0) return;
+          const prog = appState.analysisProgress;
+          prog.phase = phaseName;
+          prog.current = 0;
+          prog.total = items.length;
+          prog.depth = items[0].depth;
+          updateAnalysisProgressUI();
+          let next = 0;
+          let done = 0;
+          const lane = async client => {
+            while (appState.analysisRunId === runId) {
+              const idx = next++;
+              if (idx >= items.length) return;
+              const it = items[idx];
+              const label = fenMoveLabelMap.get(it.key) || '';
+              currentAnalysisStepContext = label;
+              prog.currentSan = label;
+              prog.depth = it.depth;
+              const r = await ensureFenAtDepth(it.key, it.depth, client, it.multiPv, force);
+              if (r === null) return;
+              done++;
+              prog.current = done;
+              updateAnalysisProgressUI();
+            }
+          };
+          await Promise.all(analysisClients.map(lane));
+        };
+
+        // 「次佳著法」只有在實戰走的就是最佳著法時才用得到（算唯一好著差距），
+        // 所以平常只開 MultiPV 1，需要時才補開 MultiPV 2
+        const bookFlags = moves.map((m, i) => isOpeningBookMove(moves.slice(0, i + 1).map(x => x.san)));
+        const beforeKeyOf = moves.map(m => getCanonicalFenKey(m.beforeState));
+        const playedUciOf = moves.map(m => moveToUci(m.move));
+
+        const playedBestKeys = () => {
+          const set = new Set();
+          moves.forEach((m, i) => {
+            if (bookFlags[i]) return;
+            const e = getCachedEvalAtOrAboveDepth(beforeKeyOf[i], 1);
+            if (e && e.bestMoveUci === playedUciOf[i]) set.add(beforeKeyOf[i]);
+          });
+          return set;
+        };
+
+        const gapDone = new Set();
+        const gapPass = async () => {
+          const items = [];
+          const seen = new Set();
+          moves.forEach((m, i) => {
+            if (bookFlags[i]) return;
+            const k = beforeKeyOf[i];
+            if (seen.has(k)) return;
+            const e = getCachedEvalAtOrAboveDepth(k, 1);
+            if (!e || e.bestMoveUci !== playedUciOf[i]) return;
+            if (typeof e.secondWhiteCp === 'number') return;
+            const tag = `${k}@${e.depth}`;
+            if (gapDone.has(tag)) return;
+            gapDone.add(tag);
+            seen.add(k);
+            items.push({ key: k, depth: e.depth, multiPv: 2 });
+          });
+          await runBatch(items, 'base', true);
+        };
+
         const baseKeys = Array.from(fenStateMap.keys());
-        for (let i = 0; i < baseKeys.length; i++) {
-          if (appState.analysisRunId !== runId) return;
-          await ensureFenAtDepth(baseKeys[i], baseDepth, 'base', i, baseKeys.length);
-          if (appState.analysisRunId !== runId) return;
-        }
+        await runBatch(
+          baseKeys.map(k => ({ key: k, depth: baseDepth, multiPv: 1 })),
+          'base'
+        );
+        if (appState.analysisRunId !== runId) return;
+        await gapPass();
+        if (appState.analysisRunId !== runId) return;
 
         const rebuildAllRecords = () => {
           return moves.map((mItem, idx) => computeMoveRecordFromCache(mItem, idx, moves));
@@ -3042,13 +3148,23 @@
               rec.isBestMove &&
               Math.abs(rec.stockfishAfterCp - rec.stockfishBeforeCp) > 300;
 
+            // 局面早已勝負已定（雙方評分同號且都超過 ±700cp，含已找到的殺棋）時，
+            // 加深到 18 層不會改變評級，只會白白花時間 → 跳過這些觸發條件
+            const bwCp = rec.stockfishBeforeCp;
+            const awCp = rec.stockfishAfterCp;
+            const decided =
+              Math.abs(bwCp) >= 700 && Math.abs(awCp) >= 700 &&
+              Math.sign(bwCp) === Math.sign(awCp);
+
             const needsPairDeepening =
               highLossOrSpecialMove ||
-              beforeDiffOver300 ||
-              afterDiffOver300 ||
-              beforeIsMate ||
-              afterIsMate ||
-              bestMoveLargeSwing;
+              (!decided && (
+                beforeDiffOver300 ||
+                afterDiffOver300 ||
+                beforeIsMate ||
+                afterIsMate ||
+                bestMoveLargeSwing
+              ));
 
             if (needsPairDeepening) {
               if ((beforeEval?.depth || 0) < deepDepth) {
@@ -3063,19 +3179,23 @@
           return Array.from(targets);
         };
 
-        for (let pass = 0; pass < 3; pass++) {
+        for (let pass = 0; pass < 2; pass++) {
           if (appState.analysisRunId !== runId) return;
           const targetKeys = collectTargetFenKeysForDeepening(records);
           if (targetKeys.length === 0) break;
 
-          for (let i = 0; i < targetKeys.length; i++) {
-            if (appState.analysisRunId !== runId) return;
-            await ensureFenAtDepth(targetKeys[i], deepDepth, 'deep', i, targetKeys.length);
-            if (appState.analysisRunId !== runId) return;
-          }
+          const pbKeys = playedBestKeys();
+          await runBatch(
+            targetKeys.map(k => ({ key: k, depth: deepDepth, multiPv: pbKeys.has(k) ? 2 : 1 })),
+            'deep'
+          );
+          if (appState.analysisRunId !== runId) return;
+          await gapPass();
+          if (appState.analysisRunId !== runId) return;
 
           records = rebuildAllRecords();
         }
+        disposePoolExtras();
 
         if (appState.analysisRunId !== runId) return;
 
@@ -3099,6 +3219,7 @@
       } catch (err) {
         if (appState.analysisRunId !== runId) return;
         stopAnalysisProgressTimer();
+        disposePoolExtras();
         stockfishClient.dispose();
         renderStockfishRequiredState(err?.message || String(err));
         const rawErr = err?.message || String(err || '分析失敗');
