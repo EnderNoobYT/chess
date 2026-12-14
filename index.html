@@ -1423,12 +1423,12 @@
         return next;
       }
 
-      async evaluateFen(fen, depth = 12) {
+      async evaluateFen(fen, depth = 12, multiPv = 1) {
         await this.initEngine();
-        return this.enqueue(() => this.runSearchOnFen(fen, depth));
+        return this.enqueue(() => this.runSearchOnFen(fen, depth, multiPv));
       }
 
-      runSearchOnFen(fen, depth) {
+      runSearchOnFen(fen, depth, multiPv = 1) {
         return new Promise((resolve, reject) => {
           if (!this.worker) {
             reject(new Error('Stockfish Worker 尚未就緒'));
@@ -1442,6 +1442,10 @@
           let bestMoveUci = '';
           let pvUciList = [];
           let mateValue = null;
+          let secondWhiteCp = null;
+          let secondBestUci = '';
+          let secondMateValue = null;
+          const secondFields = () => ({ secondWhiteCp, secondBestUci, secondMateValue });
           let settled = false;
           let timedOut = false;
           let waitingBestmoveAfterStop = false;
@@ -1477,6 +1481,7 @@
                   bestMoveUci: fallbackBest,
                   pvUciList: pvUciList.slice(0, 8),
                   mateValue,
+                  ...secondFields(),
                   depth,
                   timedOutPartial: true
                 });
@@ -1486,6 +1491,26 @@
 
           const onLine = line => {
             if (line.startsWith('info ')) {
+              const mpMatch = line.match(/\bmultipv\s+(\d+)/);
+              if (mpMatch && parseInt(mpMatch[1], 10) >= 2) {
+                if (!/\b(lowerbound|upperbound)\b/.test(line)) {
+                  const sm = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
+                  if (sm) {
+                    const num2 = parseInt(sm[2], 10);
+                    let sideCp2 = num2;
+                    if (sm[1] === 'mate') {
+                      secondMateValue = turnInFen === 'w' ? num2 : -num2;
+                      sideCp2 = num2 > 0 ? Math.max(1000, 10000 - num2 * 100) : Math.min(-1000, -10000 - num2 * 100);
+                    } else {
+                      secondMateValue = null;
+                    }
+                    secondWhiteCp = turnInFen === 'w' ? sideCp2 : -sideCp2;
+                  }
+                  const pm2 = line.match(/\bpv\s+(\S+)/);
+                  if (pm2) secondBestUci = pm2[1];
+                }
+                return;
+              }
               const isBound = /\b(lowerbound|upperbound)\b/.test(line);
               const scoreMatch = line.match(/\bscore\s+(cp|mate)\s+(-?\d+)/);
               if (scoreMatch) {
@@ -1523,6 +1548,7 @@
                   bestMoveUci: finalBest,
                   pvUciList: pvUciList.slice(0, 8),
                   mateValue,
+                  ...secondFields(),
                   depth,
                   timedOutPartial: true
                 });
@@ -1537,6 +1563,7 @@
                 bestMoveUci,
                 pvUciList: pvUciList.slice(0, 8),
                 mateValue,
+                ...secondFields(),
                 depth,
                 timedOutPartial: false
               });
@@ -1545,6 +1572,7 @@
 
           this.messageListeners.add(onLine);
           try {
+            this.worker.postMessage(`setoption name MultiPV value ${multiPv}`);
             this.worker.postMessage(`position fen ${fen}`);
             this.worker.postMessage(`go depth ${depth}`);
           } catch (postErr) {
@@ -1655,7 +1683,34 @@
       return { netLoss, lostBySide, capturedBySide };
     }
 
-    function classifyMoveRating({ isBook, isBestMove, isCheckmateMove, winLoss, beforeSideWin, afterSideWin, netLoss }) {
+    // 妙著用：只看「我方這步 + 對手立刻的回應」，被吃走的子力比我方吃到的多，
+    // 而且我方下一步不是在同一格直接吃回來（那只是交換），就視為「先棄子」。
+    // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
+    const GREAT_ONLY_MOVE_GAP = 15;
+
+    function calcFirstPlySacrifice(afterState, playedMove, replyPvUciList, mover) {
+      let gained = 0;
+      if (playedMove && (playedMove.captured || playedMove.isEnPassant)) {
+        const p = playedMove.captured || `${mover === 'w' ? 'b' : 'w'}P`;
+        if (p[1] !== 'K') gained = PIECE_VALUES[p[1].toLowerCase()] || 0;
+      }
+      const pv = replyPvUciList || [];
+      const m1 = pv[0] ? uciToMove(afterState, pv[0]) : null;
+      if (!m1 || !(m1.captured || m1.isEnPassant)) return { sacNet: 0 };
+      const capPiece = m1.captured || `${mover}P`;
+      if (capPiece[1] === 'K') return { sacNet: 0 };
+      const lost = PIECE_VALUES[capPiece[1].toLowerCase()] || 0;
+
+      const afterReply = applyMoveToState(afterState, m1);
+      const m2 = pv[1] ? uciToMove(afterReply, pv[1]) : null;
+      const isRecapture = Boolean(
+        m2 && (m2.captured || m2.isEnPassant) && m2.to.r === m1.to.r && m2.to.c === m1.to.c
+      );
+      if (isRecapture) return { sacNet: 0 };
+      return { sacNet: Math.max(0, lost - gained) };
+    }
+
+    function classifyMoveRating({ isBook, isBestMove, isCheckmateMove, winLoss, beforeSideWin, afterSideWin, netLoss, sacNet = 0, onlyMoveGap = 0, isRecapture = false }) {
       if (isBook) return 'Book';
       if (isCheckmateMove) return 'Best';
 
@@ -1670,12 +1725,22 @@
         afterSideWin >= 45 &&
         (beforeSideWin < 85 || isClassicQueenSacrifice);
 
-      if (isBrilliant) return 'Brilliant';
+      const isSacBrilliant =
+        winLoss < 2 &&
+        sacNet >= 150 &&
+        afterSideWin >= 45 &&
+        beforeSideWin < 97;
 
+      if (isBrilliant || isSacBrilliant) return 'Brilliant';
+
+      const isRecoveryGreat = beforeSideWin <= 40 && afterSideWin >= 50;
+      const isOnlyMoveGreat =
+        onlyMoveGap >= GREAT_ONLY_MOVE_GAP &&
+        !isRecapture &&
+        beforeSideWin < 95;
       const isGreat =
         winLoss < 2 &&
-        beforeSideWin <= 40 &&
-        afterSideWin >= 50;
+        (isRecoveryGreat || isOnlyMoveGreat);
 
       if (isGreat) return 'Great';
 
@@ -2297,7 +2362,8 @@
       rating,
       netLoss,
       confirmedDepth18,
-      sanPrefix = []
+      sanPrefix = [],
+      onlyMoveNote = ''
     }) {
       const meta = getRatingMeta(rating);
       const isBook = rating === 'Book';
@@ -2360,7 +2426,7 @@
             : '這是一步穩健的發展著法，在局面評估與子力協調上表現扎實';
 
         const headerPrefix = rating === 'Brilliant' ? '妙著（Brilliant !!）' : '佳著（Great !）';
-        reasonLine = `${headerPrefix}｜後續變化：${followUpText}\n為什麼有效：${whyBody}`;
+        reasonLine = `${headerPrefix}｜後續變化：${followUpText}\n為什麼有效：${onlyMoveNote ? onlyMoveNote + ' ' : ''}${whyBody}`;
       } else if (isAboveInaccuracy(rating)) {
         const oppSide = mover === 'w' ? 'b' : 'w';
         const oppLineSans = [replySan, ...pvUciListToSanList(afterState, (afterPvUciList || []).slice(1, 8))];
@@ -2633,10 +2699,37 @@
       const rawStepAcc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
       const moveAccuracy = Math.max(0, Math.min(100, rawStepAcc));
 
+      let onlyMoveGap = 0;
+      let secondSan = '';
+      if (isBestMove && typeof beforeEvalRes.secondWhiteCp === 'number') {
+        const bestWinPct = cpToWinPercent(beforeWhiteCp, mover);
+        const secondWinPct = cpToWinPercent(beforeEvalRes.secondWhiteCp, mover);
+        onlyMoveGap = Math.max(0, bestWinPct - secondWinPct);
+        const secondMv = beforeEvalRes.secondBestUci ? uciToMove(mItem.beforeState, beforeEvalRes.secondBestUci) : null;
+        secondSan = secondMv ? formatSan(mItem.beforeState, secondMv) : '';
+      }
+      const prevItem = stepIndex > 0 ? moves[stepIndex - 1] : null;
+      const isRecapture = Boolean(
+        prevItem &&
+        (prevItem.move.captured || prevItem.move.isEnPassant) &&
+        (mItem.move.captured || mItem.move.isEnPassant) &&
+        prevItem.move.to.r === mItem.move.to.r &&
+        prevItem.move.to.c === mItem.move.to.c
+      );
+      const onlyMoveNote = onlyMoveGap >= GREAT_ONLY_MOVE_GAP && !isRecapture
+        ? `唯一好著：次佳${secondSan ? ' ' + secondSan : '著法'} 的勝率比此步低約 ${onlyMoveGap.toFixed(0)}%。`
+        : '';
+
       const { netLoss } = calcNetSacrificeLoss(
         mItem.beforeState,
         mItem.move,
         mItem.afterState,
+        afterEvalRes.pvUciList || [],
+        mover
+      );
+      const { sacNet } = calcFirstPlySacrifice(
+        mItem.afterState,
+        mItem.move,
         afterEvalRes.pvUciList || [],
         mover
       );
@@ -2648,7 +2741,10 @@
         winLoss,
         beforeSideWin,
         afterSideWin,
-        netLoss
+        netLoss,
+        sacNet,
+        onlyMoveGap,
+        isRecapture
       });
 
       const beforeDepth = beforeEvalRes.depth || getDepthConfig().baseDepth;
@@ -2677,7 +2773,8 @@
         rating,
         netLoss,
         confirmedDepth18,
-        sanPrefix
+        sanPrefix,
+        onlyMoveNote
       });
 
       return {
@@ -2698,6 +2795,7 @@
         afterDepth,
         timedOutPartial,
         isBestMove,
+        onlyMoveGap,
         rating,
         explanation,
         quality: {
@@ -2811,15 +2909,15 @@
           let res = null;
           let fallbackDepth8 = false;
           try {
-            res = await stockfishClient.evaluateFen(fenStr, depth);
+            res = await stockfishClient.evaluateFen(fenStr, depth, 2);
           } catch (firstErr) {
             if (appState.analysisRunId !== runId) return null;
             try {
-              res = await stockfishClient.evaluateFen(fenStr, depth);
+              res = await stockfishClient.evaluateFen(fenStr, depth, 2);
             } catch (secondErr) {
               if (appState.analysisRunId !== runId) return null;
               const fbDepth = Math.min(8, depth);
-              res = await stockfishClient.evaluateFen(fenStr, fbDepth);
+              res = await stockfishClient.evaluateFen(fenStr, fbDepth, 2);
               fallbackDepth8 = true;
             }
           }
@@ -2872,7 +2970,7 @@
 
             const highLossOrSpecialMove =
               !rec.quality.isBook &&
-              (rec.quality.loss >= 10 || rec.rating === 'Brilliant' || rec.rating === 'Great');
+              (rec.quality.loss >= 10 || rec.rating === 'Brilliant' || rec.rating === 'Great' || rec.onlyMoveGap >= 8);
 
             const beforeDiffOver300 =
               Math.abs(rec.stockfishAfterCp - rec.stockfishBeforeCp) > 300 ||
