@@ -311,7 +311,7 @@
     </main>
 
     <footer id="appVersionFooter" class="pt-2 pb-4 text-center text-[11px] font-mono text-slate-500">
-      版本 <span id="appVersionText">v2026.12.14-1</span> · Great 唯一好著門檻 <span id="appGreatGapText">8</span>%
+      版本 <span id="appVersionText">v2026.12.14-2</span> · Great 唯一好著門檻 <span id="appGreatGapText">5</span>% · 頁面更新時間 <span id="appLastModifiedText">—</span>
     </footer>
   </div>
 
@@ -1733,7 +1733,7 @@
     }
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
-    const GREAT_ONLY_MOVE_GAP = 8;
+    const GREAT_ONLY_MOVE_GAP = 5;
 
     function calcFirstPlySacrifice(afterState, playedMove, replyPvUciList, mover) {
       let gained = 0;
@@ -4466,6 +4466,12 @@
     try {
       const gapEl = document.getElementById('appGreatGapText');
       if (gapEl && typeof GREAT_ONLY_MOVE_GAP === 'number') gapEl.textContent = String(GREAT_ONLY_MOVE_GAP);
+      // 頁面更新時間：取自伺服器回傳的 Last-Modified，部署後自動更新，不需手動改
+      const lmEl = document.getElementById('appLastModifiedText');
+      if (lmEl) {
+        const d = new Date(document.lastModified);
+        if (!isNaN(d)) lmEl.textContent = d.toLocaleString('zh-TW', { hour12: false });
+      }
     } catch (_) {}
   </script>
 </body>
