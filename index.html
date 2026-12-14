@@ -309,6 +309,10 @@
         </details>
       </aside>
     </main>
+
+    <footer id="appVersionFooter" class="pt-2 pb-4 text-center text-[11px] font-mono text-slate-500">
+      版本 <span id="appVersionText">v2026.12.14-1</span> · Great 唯一好著門檻 <span id="appGreatGapText">8</span>%
+    </footer>
   </div>
 
   <!-- 貼上 PGN 彈窗 -->
@@ -4457,5 +4461,12 @@
     }
   </script>
   <script src="sf-multi.js"></script>
+  <script>
+    // 版本頁尾：Great 門檻直接讀程式常數，避免與實際邏輯不一致
+    try {
+      const gapEl = document.getElementById('appGreatGapText');
+      if (gapEl && typeof GREAT_ONLY_MOVE_GAP === 'number') gapEl.textContent = String(GREAT_ONLY_MOVE_GAP);
+    } catch (_) {}
+  </script>
 </body>
 </html>
