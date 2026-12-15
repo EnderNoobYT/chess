@@ -1887,6 +1887,8 @@
           console.warn('[background] 引擎沒有回應，重建引擎');
           disposePoolExtras();
           stockfishClient.dispose();
+          // 給瀏覽器一點時間回收剛關掉的 Worker 記憶體，再重建
+          await new Promise(r => setTimeout(r, 1000));
         }
 
         if (resumeAfterBackground && document.visibilityState === 'visible') {
@@ -2053,7 +2055,7 @@
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 8;
-    const APP_BUILD_ID = 'r14';
+    const APP_BUILD_ID = 'r15';
     // 單步精度的衰減係數：Lichess 原值 0.04354；調高到 0.09 讓失誤扣分更重，整局精度更接近 Chess.com
     const ACCURACY_DECAY = 0.09;
     const RATING_INACCURACY_LOSS = 5;
