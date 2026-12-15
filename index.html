@@ -1972,6 +1972,7 @@
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 8;
+    const APP_BUILD_ID = 'r12';
     const RATING_INACCURACY_LOSS = 5;
     const RATING_MISTAKE_LOSS = 10;
     const RATING_BLUNDER_LOSS = 18;
@@ -3198,7 +3199,7 @@
         if (appState.analysisRunId !== runId) return;
         const newCacheKeys = new Set();
         const depthCfg = getDepthConfig();
-        appState.engineLabelText = `${sourceInfo.label}（${depthCfg.label} ${depthCfg.baseDepth}/${depthCfg.deepDepth}，${analysisClients.length} 引擎並行）`;
+        appState.engineLabelText = `${sourceInfo.label}（${depthCfg.label} ${depthCfg.baseDepth}/${depthCfg.deepDepth}，${analysisClients.length} 引擎並行，版本 ${APP_BUILD_ID}）`;
         appState.analysisSource = 'stockfish';
         appState.analysisErrorMessage = '';
 
