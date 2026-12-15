@@ -240,7 +240,7 @@
               <span>🎯</span>
               <span>棋局精度（僅供參考）</span>
             </h2>
-            <span class="text-[11px] text-slate-400">Lichess 風格估計 · 覆盤後自動計算</span>
+            <span class="text-[11px] text-slate-400">較嚴格的精度估計（近似 Chess.com）· 覆盤後自動計算</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1972,7 +1972,9 @@
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 8;
-    const APP_BUILD_ID = 'r12';
+    const APP_BUILD_ID = 'r13';
+    // 單步精度的衰減係數：Lichess 原值 0.04354；調高到 0.09 讓失誤扣分更重，整局精度更接近 Chess.com
+    const ACCURACY_DECAY = 0.09;
     const RATING_INACCURACY_LOSS = 5;
     const RATING_MISTAKE_LOSS = 10;
     const RATING_BLUNDER_LOSS = 18;
@@ -2988,7 +2990,7 @@
 
       const cpLoss = Math.max(0, Math.round(clampedBeforeMoverCp - clampedAfterMoverCp));
       const winLoss = Math.max(0, Number((beforeSideWin - afterSideWin).toFixed(1)));
-      const rawStepAcc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
+      const rawStepAcc = 103.1668 * Math.exp(-ACCURACY_DECAY * winLoss) - 3.1669;
 
       // mateValue 為白方視角：正數＝白方將死，負數＝黑方將死
       const afterMate = afterEvalRes.mateValue;
