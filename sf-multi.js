@@ -56,14 +56,15 @@
   };
 })();
 
-// ---- 多核心 Stockfish（r14）----
+// ---- 多核心 Stockfish（r15）----
 // 放在 index.html 同一層，並在 </body> 前載入。
 // 優先載入本站的 stockfish-19-lite.js（多核心）；若頁面沒有跨來源隔離、
 // 檔案不存在或啟動失敗，就自動退回原本 CDN 的單核心版本。
+// r15：多核心因記憶體不足啟動失敗時，等 1.5 秒重試一次再退回單核心。
 // r14：同一時間最多只讓 1 個（手機）/ 2 個（電腦）多核心引擎存活，
 // 其餘額外引擎一律用單核心，避免多核心共享記憶體疊加造成 Out of memory。
 (function () {
-  var VERSION = 'r14';
+  var VERSION = 'r15';
 
   if (typeof Stockfish19LiteClient === 'undefined') {
     console.warn('[sf-multi ' + VERSION + '] 找不到 Stockfish19LiteClient，外掛未啟用');
@@ -152,14 +153,26 @@
     } else if (liveMulti.size >= MAX_MULTI) {
       note = '（額外引擎使用單核心，節省記憶體）';
     } else {
-      try {
-        return await tryLocalMulti(self);
-      } catch (err) {
-        console.warn('[sf-multi ' + VERSION + '] 多核心啟動失敗，退回單核心：', err);
-        note = '（多核心失敗，已退回單核心：' + ((err && err.message) || err) + '）';
-        try { self.worker && self.worker.terminate(); } catch (_) {}
-        self.worker = null;
+      var lastErr = null;
+      for (var attempt = 1; attempt <= 2; attempt++) {
+        try {
+          return await tryLocalMulti(self);
+        } catch (err) {
+          lastErr = err;
+          try { self.worker && self.worker.terminate(); } catch (_) {}
+          self.worker = null;
+          var msg = String((err && err.message) || err);
+          // 記憶體不足常常只是 Safari 還沒回收剛關掉的 Worker，等一下再試一次
+          if (attempt === 1 && /memory|RangeError/i.test(msg)) {
+            console.warn('[sf-multi ' + VERSION + '] 記憶體不足，1.5 秒後重試多核心：', err);
+            await new Promise(function (r) { setTimeout(r, 1500); });
+            continue;
+          }
+          break;
+        }
       }
+      console.warn('[sf-multi ' + VERSION + '] 多核心啟動失敗，退回單核心：', lastErr);
+      note = '（多核心失敗，已退回單核心：' + ((lastErr && lastErr.message) || lastErr) + '）';
     }
 
     var src = await origInit.call(self);
