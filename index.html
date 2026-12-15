@@ -1889,6 +1889,9 @@
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 8;
+    const RATING_INACCURACY_LOSS = 5;
+    const RATING_MISTAKE_LOSS = 10;
+    const RATING_BLUNDER_LOSS = 20;
 
     function calcFirstPlySacrifice(afterState, playedMove, replyPvUciList, mover) {
       let gained = 0;
@@ -1912,7 +1915,7 @@
       return { sacNet: Math.max(0, lost - gained) };
     }
 
-    function classifyMoveRating({ isBook, isBestMove, isCheckmateMove, winLoss, beforeSideWin, afterSideWin, netLoss, sacNet = 0, onlyMoveGap = 0, isRecapture = false }) {
+    function classifyMoveRating({ isBook, isBestMove, isCheckmateMove, winLoss, beforeSideWin, afterSideWin, netLoss, sacNet = 0, onlyMoveGap = 0, isRecapture = false, allowsMate = false }) {
       if (isBook) return 'Book';
       if (isCheckmateMove) return 'Best';
 
@@ -1946,9 +1949,12 @@
 
       if (isGreat) return 'Great';
 
-      if (winLoss >= 30) return 'Blunder';
-      if (winLoss >= 20) return 'Mistake';
-      if (winLoss >= 10) return 'Inaccuracy';
+      // 讓對手有強制將死（原本沒有被將死的威脅）一律是大漏著
+      if (allowsMate) return 'Blunder';
+      // 門檻接近 Chess.com 的「預期得分損失」分級：5 / 10 / 20
+      if (winLoss >= RATING_BLUNDER_LOSS) return 'Blunder';
+      if (winLoss >= RATING_MISTAKE_LOSS) return 'Mistake';
+      if (winLoss >= RATING_INACCURACY_LOSS) return 'Inaccuracy';
       if (winLoss >= 2) return 'Good';
       return 'Best';
     }
@@ -2897,7 +2903,18 @@
       const cpLoss = Math.max(0, Math.round(clampedBeforeMoverCp - clampedAfterMoverCp));
       const winLoss = Math.max(0, Number((beforeSideWin - afterSideWin).toFixed(1)));
       const rawStepAcc = 103.1668 * Math.exp(-0.04354 * winLoss) - 3.1669;
-      const moveAccuracy = Math.max(0, Math.min(100, rawStepAcc));
+
+      // mateValue 為白方視角：正數＝白方將死，負數＝黑方將死
+      const afterMate = afterEvalRes.mateValue;
+      const beforeMate = beforeEvalRes.mateValue;
+      const afterMatedMover = typeof afterMate === 'number' && afterMate !== 0 &&
+        (mover === 'w' ? afterMate < 0 : afterMate > 0);
+      const beforeMatedMover = typeof beforeMate === 'number' && beforeMate !== 0 &&
+        (mover === 'w' ? beforeMate < 0 : beforeMate > 0);
+      const allowsMate = !isCheckmateMove && afterMatedMover && !beforeMatedMover;
+
+      // 讓對手將死的著法，單步精度壓到接近 0（Lichess 公式在已劣勢時會給得太高）
+      const moveAccuracy = Math.max(0, Math.min(100, allowsMate ? Math.min(rawStepAcc, 3) : rawStepAcc));
 
       let onlyMoveGap = 0;
       let secondSan = '';
@@ -2951,7 +2968,8 @@
         netLoss,
         sacNet,
         onlyMoveGap,
-        isRecapture
+        isRecapture,
+        allowsMate
       });
 
       const beforeDepth = beforeEvalRes.depth || getDepthConfig().baseDepth;
