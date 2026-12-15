@@ -622,6 +622,13 @@
           canvasBg: '#f97316',
           cls: 'bg-orange-500/20 text-orange-200 border-orange-400/50'
         },
+        Miss: {
+          icon: '✕',
+          label: '錯失',
+          zhLabel: '錯失',
+          canvasBg: '#fb7185',
+          cls: 'bg-rose-500/20 text-rose-200 border-rose-400/40'
+        },
         Blunder: {
           icon: '??',
           label: '大漏著',
@@ -1793,7 +1800,7 @@
     }
 
     function isAboveInaccuracy(rating) {
-      return rating === 'Inaccuracy' || rating === 'Mistake' || rating === 'Blunder';
+      return rating === 'Inaccuracy' || rating === 'Mistake' || rating === 'Miss' || rating === 'Blunder';
     }
 
     function canSideRecaptureSquare(board, side, tr, tc) {
@@ -2656,7 +2663,7 @@
             ? formatNumberedReasons(oppCombined)
             : '這步削弱了己方局面或讓對手取得主動與優勢';
 
-        const issueLabel = rating === 'Blunder' ? '大漏著' : rating === 'Mistake' ? '失誤' : '不精準';
+        const issueLabel = rating === 'Blunder' ? '大漏著' : rating === 'Mistake' ? '失誤' : rating === 'Miss' ? '錯失' : '不精準';
         reasonLine = `後續變化：${followUpText}\n為什麼是${issueLabel}：對手可以走 ${replySan}，${whyBody}`;
       } else if (isBestMove || winLoss < 2) {
         const purposeText = combinedFindings.length > 0
@@ -2958,7 +2965,7 @@
       );
       const sacNet = Math.max(sacNetPv, sacNetHang);
 
-      const rating = classifyMoveRating({
+      const baseRating = classifyMoveRating({
         isBook,
         isBestMove,
         isCheckmateMove,
@@ -2971,6 +2978,32 @@
         isRecapture,
         allowsMate
       });
+
+      // 依對手上一步的品質決定「錯失」與「將死 Great」
+      let prevOppErr = false;
+      if (stepIndex > 0) {
+        const prevItem = moves[stepIndex - 1];
+        const prevBefore = getCachedEvalAtOrAboveDepth(getCanonicalFenKey(prevItem.beforeState), 1);
+        const prevAfter = getCachedEvalAtOrAboveDepth(getCanonicalFenKey(prevItem.afterState), 1);
+        if (prevBefore && prevAfter) {
+          const prevLoss =
+            cpToWinPercent(prevBefore.evalWhiteCp, prevItem.turn) -
+            cpToWinPercent(prevAfter.evalWhiteCp, prevItem.turn);
+          const pm = prevAfter.mateValue;
+          const prevAllowedMate = typeof pm === 'number' && pm !== 0 &&
+            (prevItem.turn === 'w' ? pm < 0 : pm > 0);
+          prevOppErr = prevLoss >= RATING_MISTAKE_LOSS || prevAllowedMate;
+        }
+      }
+
+      let rating = baseRating;
+      if (baseRating === 'Mistake' && prevOppErr) {
+        // 錯失（Miss）：對手剛出現失誤／大漏著，這步卻沒有把握機會
+        rating = 'Miss';
+      } else if (isCheckmateMove && !isBook && prevOppErr) {
+        // 抓住對手失誤、直接將死 → Great（與 Chess.com 一致）
+        rating = 'Great';
+      }
 
       const beforeDepth = beforeEvalRes.depth || getDepthConfig().baseDepth;
       const afterDepth = afterEvalRes.depth || getDepthConfig().baseDepth;
@@ -4319,13 +4352,14 @@
         const list = recs.filter(r => r.mover === side);
         const blunders = list.filter(r => r.rating === 'Blunder').length;
         const mistakes = list.filter(r => r.rating === 'Mistake').length;
+        const misses = list.filter(r => r.rating === 'Miss').length;
         const inaccuracies = list.filter(r => r.rating === 'Inaccuracy').length;
         const sample = list.find(r => isAboveInaccuracy(r.rating));
-        if (blunders + mistakes + inaccuracies === 0) {
+        if (blunders + mistakes + misses + inaccuracies === 0) {
           return `<p><strong class="text-white">${nameZh}：</strong>整局無明顯失誤，節奏與子力控制穩定，建議持續保持計算深度。</p>`;
         }
         const tip = sample ? `（例如第 ${sample.step} 手 ${sample.san} 出現${getRatingMeta(sample.rating).zhLabel}，可留意 ${sample.explanation?.suggestionLine || ''}）` : '';
-        return `<p><strong class="text-white">${nameZh}：</strong>大漏著 ${blunders}、失誤 ${mistakes}、不精準 ${inaccuracies}。${escapeHtml(tip)}</p>`;
+        return `<p><strong class="text-white">${nameZh}：</strong>大漏著 ${blunders}、失誤 ${mistakes}、錯失 ${misses}、不精準 ${inaccuracies}。${escapeHtml(tip)}</p>`;
       };
 
       const bookNote = appState.bookMovesCount > 0
