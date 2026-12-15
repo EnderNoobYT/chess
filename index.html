@@ -1838,6 +1838,87 @@
       }, 1500);
     });
 
+    // ---- 切到背景 / 回到前景 ----
+    // 手機瀏覽器（尤其 iOS Safari）把頁面切到背景時會暫停、甚至收掉 Worker；
+    // 回來後搜尋計時器又會立刻判定「逾時」，造成假的逾時結果或卡住的分析。
+    // 回到前景時：先確認每個引擎還活著，死掉的就丟掉重建；
+    // 如果當時正在覆盤，就停下舊的一輪，從快取接著做（已算完的局面不會重算）。
+    let hiddenAtMs = null;
+    let recoverBusy = false;
+    let resumeAfterBackground = false;
+
+    function pingClient(client, timeoutMs = 2500) {
+      return new Promise(resolve => {
+        const w = client && client.worker;
+        if (!w) { resolve(true); return; } // 還沒啟動，沒什麼好檢查
+        let done = false;
+        const onLine = line => { if (line === 'readyok') finish(true); };
+        const finish = ok => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          client.messageListeners.delete(onLine);
+          resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), timeoutMs);
+        client.messageListeners.add(onLine);
+        try { w.postMessage('isready'); } catch (_) { finish(false); }
+      });
+    }
+
+    async function recoverAfterBackground() {
+      if (recoverBusy) return;
+      recoverBusy = true;
+      try {
+        if (appState.isAnalyzing) {
+          // 停掉舊的一輪（不顯示「已取消」），稍後再接續
+          appState.analysisRunId++;
+          appState.isAnalyzing = false;
+          stopAnalysisProgressTimer();
+          currentAnalysisStepContext = '';
+          syncCancelAnalyzeButtonUI();
+          stopAllEngines();
+          resumeAfterBackground = true;
+        }
+
+        const clients = [stockfishClient, ...analysisPoolExtras];
+        const alive = await Promise.all(clients.map(c => pingClient(c)));
+        if (alive.some(ok => !ok)) {
+          console.warn('[background] 引擎沒有回應，重建引擎');
+          disposePoolExtras();
+          stockfishClient.dispose();
+        }
+
+        if (resumeAfterBackground && document.visibilityState === 'visible') {
+          resumeAfterBackground = false;
+          if (!appState.isAnalyzing) {
+            showToast('已回到前景，接續覆盤分析…', 'info');
+            finishAndAnalyzeGame();
+          }
+        } else if (!resumeAfterBackground && alive.some(ok => !ok)) {
+          // 沒在分析：先把引擎預熱回來，下次分析就不用等
+          stockfishClient.initEngine()
+            .then(() => ensureAnalysisPool(getAnalysisPoolSize() - 1))
+            .catch(() => { analysisPoolPromise = null; });
+        }
+      } catch (err) {
+        console.warn('[background] 回前景處理失敗：', err);
+      } finally {
+        recoverBusy = false;
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAtMs = Date.now();
+        return;
+      }
+      const awayMs = hiddenAtMs === null ? 0 : Date.now() - hiddenAtMs;
+      hiddenAtMs = null;
+      if (awayMs < 3000 && !resumeAfterBackground) return; // 很短的切換（例如下拉通知）不處理
+      recoverAfterBackground();
+    });
+
     // =========================================================================
     // 6. 覆盤評估、戰術偵測與逐著解釋生成
     // =========================================================================
@@ -1972,7 +2053,7 @@
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 8;
-    const APP_BUILD_ID = 'r13';
+    const APP_BUILD_ID = 'r14';
     // 單步精度的衰減係數：Lichess 原值 0.04354；調高到 0.09 讓失誤扣分更重，整局精度更接近 Chess.com
     const ACCURACY_DECAY = 0.09;
     const RATING_INACCURACY_LOSS = 5;
