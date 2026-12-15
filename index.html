@@ -1630,6 +1630,82 @@
 
     let analysisPoolPromise = null;
 
+    // ---- 分析結果持久化快取（IndexedDB）----
+    const EVAL_DB_NAME = 'chessEvalCache';
+    const EVAL_DB_STORE = 'evals';
+    const EVAL_DB_MAX = 20000;
+
+    function openEvalDb() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) { reject(new Error('no indexedDB')); return; }
+        const req = indexedDB.open(EVAL_DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore(EVAL_DB_STORE, { keyPath: 'k' });
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function loadPersistedEvals(engineId) {
+      try {
+        const db = await openEvalDb();
+        const prefix = `${engineId}|`;
+        const rows = await new Promise((resolve, reject) => {
+          const tx = db.transaction(EVAL_DB_STORE, 'readonly');
+          const req = tx.objectStore(EVAL_DB_STORE).getAll(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => reject(req.error);
+        });
+        db.close();
+        for (const row of rows) {
+          const ck = row.k.slice(prefix.length);
+          if (!globalFenEvalCache.has(ck)) globalFenEvalCache.set(ck, row.v);
+        }
+      } catch (_) {}
+    }
+
+    async function savePersistedEvals(engineId, cacheKeys) {
+      if (!cacheKeys || cacheKeys.size === 0) return;
+      try {
+        const db = await openEvalDb();
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(EVAL_DB_STORE, 'readwrite');
+          const st = tx.objectStore(EVAL_DB_STORE);
+          const now = Date.now();
+          for (const ck of cacheKeys) {
+            const v = globalFenEvalCache.get(ck);
+            if (v) st.put({ k: `${engineId}|${ck}`, t: now, v });
+          }
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
+        // 超過上限時刪除最舊的一批
+        const total = await new Promise((resolve, reject) => {
+          const req = db.transaction(EVAL_DB_STORE, 'readonly').objectStore(EVAL_DB_STORE).count();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        if (total > EVAL_DB_MAX) {
+          const all = await new Promise((resolve, reject) => {
+            const req = db.transaction(EVAL_DB_STORE, 'readonly').objectStore(EVAL_DB_STORE).getAll();
+            req.onsuccess = () => resolve(req.result || []);
+            req.onerror = () => reject(req.error);
+          });
+          all.sort((a, b) => (a.t || 0) - (b.t || 0));
+          const drop = all.slice(0, total - Math.floor(EVAL_DB_MAX * 0.75));
+          await new Promise((resolve, reject) => {
+            const tx = db.transaction(EVAL_DB_STORE, 'readwrite');
+            const st = tx.objectStore(EVAL_DB_STORE);
+            for (const row of drop) st.delete(row.k);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          });
+        }
+        db.close();
+      } catch (_) {}
+    }
+
     function disposePoolExtras() {
       for (const c of analysisPoolExtras) {
         try { c.dispose(); } catch (_) {}
@@ -2978,6 +3054,10 @@
         if (appState.analysisRunId !== runId) return;
         const analysisClients = [stockfishClient, ...extras];
         analysisClients.forEach(c => c.newGame());
+        const engineId = sourceInfo.label;
+        await loadPersistedEvals(engineId);
+        if (appState.analysisRunId !== runId) return;
+        const newCacheKeys = new Set();
         const depthCfg = getDepthConfig();
         appState.engineLabelText = `${sourceInfo.label}（${depthCfg.label} ${depthCfg.baseDepth}/${depthCfg.deepDepth}，${analysisClients.length} 引擎並行）`;
         appState.analysisSource = 'stockfish';
@@ -3044,6 +3124,7 @@
           };
           if (!entry.timedOutPartial) {
             globalFenEvalCache.set(cacheKey, entry);
+            if (!fallbackDepth8) newCacheKeys.add(cacheKey);
             if (fallbackDepth8) {
               globalFenEvalCache.set(`${fenKey}@d${effectiveDepth}`, entry);
             }
@@ -3054,6 +3135,9 @@
         // 把一批局面分給所有引擎同時搜尋（誰先做完誰先拿下一個）
         const runBatch = async (items, phaseName, force = false) => {
           if (items.length === 0) return;
+          // 棋子多的局面通常搜得最久，先分配，避免最後只剩一個大局面讓其他引擎空等
+          const pieceCount = k => (k.split(' ')[0].match(/[a-zA-Z]/g) || []).length;
+          items = items.slice().sort((x, y) => pieceCount(y.key) - pieceCount(x.key));
           const prog = appState.analysisProgress;
           prog.phase = phaseName;
           prog.current = 0;
@@ -3227,6 +3311,8 @@
         updateDetailExplanationUI();
         updateMoveHistoryUI();
         renderBoard();
+
+        await savePersistedEvals(engineId, newCacheKeys);
 
         showToast(`Stockfish 覆盤完成（共 ${records.length} 步，共用 FEN 快取 ${globalFenEvalCache.size} 筆）`, 'success');
       } catch (err) {
