@@ -161,6 +161,12 @@
           <canvas id="chessCanvas" class="board-canvas"></canvas>
         </div>
 
+        <!-- 試走模式提示列 -->
+        <div id="tryoutBanner" class="hidden flex flex-wrap items-center justify-between gap-2 bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 text-xs text-amber-200">
+          <span id="tryoutBannerText">試走模式</span>
+          <button id="btnExitTryout" type="button" class="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 text-xs font-semibold transition cursor-pointer">返回分析</button>
+        </div>
+
         <!-- 覆盤步數控制列 -->
         <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/75 border border-slate-800/90 rounded-xl p-2.5">
           <div class="flex items-center gap-1.5">
@@ -496,6 +502,7 @@
       enPassant: null,
       startTurn: 'w',
       customStart: false,
+      tryoutStash: null,
       flipped: false,
       selectedSquare: null,
       legalMovesForSelected: [],
@@ -3021,6 +3028,7 @@
         return;
       }
 
+      appState.tryoutStash = null; // 以目前（試走）的走法重新分析，不再保留舊分析
       const runId = ++appState.analysisRunId;
       appState.isAnalyzing = true;
       syncCancelAnalyzeButtonUI();
@@ -3904,6 +3912,88 @@
       void requestLiveHint();
     }
 
+    // ---- 試走模式：從已分析的棋局任一局面走不同著法，原分析保留，可一鍵返回 ----
+    function enterTryout(baseIdx) {
+      appState.tryoutStash = {
+        moveHistory: appState.moveHistory,
+        snapshots: appState.snapshots,
+        viewIndex: appState.viewIndex,
+        analysisRecords: appState.analysisRecords,
+        analysisSource: appState.analysisSource,
+        bookMovesCount: appState.bookMovesCount,
+        baseIdx
+      };
+      appState.liveHintToken++;
+      appState.liveHint = null;
+      appState.moveHistory = appState.moveHistory.slice(0, baseIdx);
+      appState.snapshots = appState.snapshots.slice(0, baseIdx + 1);
+      appState.viewIndex = baseIdx;
+      appState.analysisRecords = [];
+      appState.analysisSource = 'none';
+      appState.bookMovesCount = 0;
+      const st = appState.snapshots[baseIdx];
+      appState.board = cloneBoard(st.board);
+      appState.turn = st.turn;
+      appState.castling = { ...st.castling };
+      appState.enPassant = st.enPassant ? { ...st.enPassant } : null;
+      appState.selectedSquare = null;
+      appState.legalMovesForSelected = [];
+      updateMoveHistoryUI();
+      updateDetailExplanationUI();
+      updateAccuracyAndEloUI();
+      updateGameImprovementUI();
+      updateMistakeSummaryUI();
+      updateAnalysisDebugTable();
+    }
+
+    function exitTryout() {
+      const st = appState.tryoutStash;
+      if (!st) return;
+      appState.tryoutStash = null;
+      appState.liveHintToken++;
+      appState.liveHint = null;
+      appState.pendingPromotionMoves = null;
+      appState.moveHistory = st.moveHistory;
+      appState.snapshots = st.snapshots;
+      appState.viewIndex = st.viewIndex;
+      appState.analysisRecords = st.analysisRecords;
+      appState.analysisSource = st.analysisSource;
+      appState.bookMovesCount = st.bookMovesCount;
+      const last = appState.snapshots[appState.snapshots.length - 1];
+      if (last) {
+        appState.board = cloneBoard(last.board);
+        appState.turn = last.turn;
+        appState.castling = { ...last.castling };
+        appState.enPassant = last.enPassant ? { ...last.enPassant } : null;
+      }
+      appState.selectedSquare = null;
+      appState.legalMovesForSelected = [];
+      updateMoveHistoryUI();
+      updateDetailExplanationUI();
+      updateAccuracyAndEloUI();
+      updateGameImprovementUI();
+      updateMistakeSummaryUI();
+      updateAnalysisDebugTable();
+      renderBoard();
+      void requestLiveHint();
+    }
+
+    function updateTryoutBanner() {
+      const banner = document.getElementById('tryoutBanner');
+      const text = document.getElementById('tryoutBannerText');
+      if (!banner) return;
+      const st = appState.tryoutStash;
+      if (st) {
+        const tried = Math.max(0, appState.moveHistory.length - st.baseIdx);
+        if (text) {
+          text.textContent = `試走模式：從第 ${st.baseIdx} 步後分支，已試走 ${tried} 步（原棋局分析已保留）`;
+        }
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
     function handleBoardClick(clientX, clientY) {
       if (appState.isAnalyzing) return;
       if (appState.pendingPromotionMoves) return;
@@ -3948,7 +4038,19 @@
         renderBoard();
       }
 
-      if (appState.viewIndex !== appState.moveHistory.length) {
+      const analysisReady =
+        !appState.tryoutStash &&
+        Array.isArray(appState.analysisRecords) &&
+        appState.analysisRecords.length > 0;
+
+      if (analysisReady) {
+        // 已分析的棋局：點選目前顯示局面的己方棋子即進入試走
+        const baseIdx = hadReplayOverride ? appState.viewIndex - 1 : appState.viewIndex;
+        const baseState = appState.snapshots[baseIdx];
+        const bp = baseState ? baseState.board[r][c] : null;
+        if (!baseState || !bp || bp[0] !== baseState.turn) return;
+        enterTryout(baseIdx);
+      } else if (!appState.tryoutStash && appState.viewIndex !== appState.moveHistory.length) {
         setViewStep(appState.moveHistory.length);
         return;
       }
@@ -3986,6 +4088,7 @@
     }
 
     function updateMoveHistoryUI() {
+      updateTryoutBanner();
       const listEl = document.getElementById('moveHistoryList');
       const stepCounterEl = document.getElementById('stepCounterText');
       const badgeEl = document.getElementById('currentMoveRatingBadge');
@@ -4347,6 +4450,7 @@
         tempState.enPassant = nextState.enPassant ? { ...nextState.enPassant } : null;
       }
 
+      appState.tryoutStash = null;
       appState.startTurn = 'w';
       appState.customStart = false;
       appState.board = cloneBoard(tempState.board);
@@ -4430,6 +4534,7 @@
           tempState.enPassant = nextState.enPassant ? { ...nextState.enPassant } : null;
         }
 
+        appState.tryoutStash = null;
         appState.analysisRunId++;
         appState.isAnalyzing = false;
         stopAnalysisProgressTimer();
@@ -4597,6 +4702,7 @@
         copyDebugInfoToClipboard();
       });
 
+      document.getElementById('btnExitTryout')?.addEventListener('click', exitTryout);
       document.getElementById('btnStepFirst')?.addEventListener('click', () => setViewStep(0));
       document.getElementById('btnStepPrev')?.addEventListener('click', () => setViewStep(appState.viewIndex - 1));
       document.getElementById('btnStepNext')?.addEventListener('click', () => setViewStep(appState.viewIndex + 1));
@@ -4611,6 +4717,7 @@
     }
 
     function resetGameState(customState = null) {
+      appState.tryoutStash = null;
       appState.analysisRunId++;
       appState.isAnalyzing = false;
       stopAnalysisProgressTimer();
