@@ -1882,9 +1882,14 @@
         }
 
         const clients = [stockfishClient, ...analysisPoolExtras];
-        const alive = await Promise.all(clients.map(c => pingClient(c)));
+        // 剛從背景醒來的 Worker 可能要幾秒才回應，所以放寬時間，並且失敗時再確認一次，
+        // 避免把「還沒醒」誤判成「已死」而白白重建（重建多核心引擎在 iPhone 上容易 Out of memory）
+        const alive = await Promise.all(
+          clients.map(async c => (await pingClient(c, 5000)) || (await pingClient(c, 5000)))
+        );
         if (alive.some(ok => !ok)) {
           console.warn('[background] 引擎沒有回應，重建引擎');
+          showToast('引擎沒有回應，正在重建…', 'warn');
           disposePoolExtras();
           stockfishClient.dispose();
           // 給瀏覽器一點時間回收剛關掉的 Worker 記憶體，再重建
@@ -2055,7 +2060,7 @@
 
     // 唯一好著：最佳著法比次佳著法的勝率高出這麼多（%），且不是單純的回吃，才算佳著
     const GREAT_ONLY_MOVE_GAP = 8;
-    const APP_BUILD_ID = 'r15';
+    const APP_BUILD_ID = 'r16';
     // 單步精度的衰減係數：Lichess 原值 0.04354；調高到 0.09 讓失誤扣分更重，整局精度更接近 Chess.com
     const ACCURACY_DECAY = 0.09;
     const RATING_INACCURACY_LOSS = 5;
