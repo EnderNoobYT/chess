@@ -161,6 +161,16 @@
           <canvas id="chessCanvas" class="board-canvas"></canvas>
         </div>
 
+        <!-- 陷阱教學面板 -->
+        <div id="trapPanel" class="hidden bg-amber-500/15 border border-amber-500/40 rounded-xl p-3 text-xs text-amber-200 space-y-2">
+          <div id="trapPanelTitle" class="font-semibold text-amber-300 text-sm"></div>
+          <div id="trapPanelBody" class="space-y-1.5 leading-relaxed text-slate-200"></div>
+          <div class="flex flex-wrap gap-2">
+            <button id="btnTrapShowCounter" type="button" class="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 active:scale-[0.98] text-slate-950 text-xs font-semibold transition cursor-pointer">看正確應對</button>
+            <button id="btnTrapShowTrap" type="button" class="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 text-xs font-medium border border-slate-700 transition cursor-pointer">看陷阱怎麼成功</button>
+          </div>
+        </div>
+
         <!-- 試走模式提示列 -->
         <div id="tryoutBanner" class="hidden flex flex-wrap items-center justify-between gap-2 bg-amber-500/15 border border-amber-500/40 rounded-xl p-2.5 text-xs text-amber-200">
           <span id="tryoutBannerText">試走模式</span>
@@ -494,6 +504,72 @@
       { name: '炸肝攻擊（Fried Liver Attack）', moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6', 'Ng5', 'd5', 'exd5', 'Nxd5', 'Nxf7', 'Kxf7', 'Qf3+'] },
       { name: '外星人棄兵（Alien Gambit）', moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Nf6', 'Ng5', 'h6', 'Nxf7', 'Kxf7', 'Nf3'] }
     ];
+
+
+    // 陷阱教學：defender＝該學怎麼應對的一方；warnLen＝走到第幾手（半步數）時提醒；line＝從正確應對開始的示範
+    const TRAP_LESSONS = {
+      '學者殺': {
+        defender: 'b', warnLen: 5, bad: 'Nf6??', good: 'g6', also: 'Qe7',
+        idea: '白方的皇后和象同時瞄準 f7，那裡只有國王防守，一步就能將死。',
+        counter: '用 …g6 趕走皇后並爭取先手，再 …Nf6 擋住 f 線出子；白方的皇后反而變成被追打的目標。',
+        line: ['g6', 'Qf3', 'Nf6', 'Ne2', 'Bg7', 'Nbc3']
+      },
+      '愚人殺': {
+        defender: 'w', warnLen: 2, bad: 'g4??', good: 'Nc3', also: 'e4',
+        idea: '白方 f3、g4 兩步把 e1–h4 斜線完全打開，黑后 Qh4# 直接將死。',
+        counter: '不要走 g4。先出子（Nc3、e3）或用 e4 佔中心，別主動弱化國王前面的斜線。',
+        line: ['Nc3', 'Nf6', 'e3', 'd5', 'd4', 'Nc6']
+      },
+      '勒格爾': {
+        defender: 'b', warnLen: 7, bad: 'g6?', good: 'Nf6', also: 'e6',
+        idea: '白方故意送出皇后（Nxe5），黑方一吃就被 Bxf7+ 與 Nd5# 悶殺。',
+        counter: '4…Nf6 讓 e5 多一個防守，Nd5 的將軍也失效；之後 …Bxf3 解除牽制。被送皇后時，先檢查對方有沒有連續將軍的殺法再決定要不要吃。',
+        line: ['Nf6', 'h3', 'Bxf3', 'Qxf3', 'Nc6', 'Bb5']
+      },
+      '布萊克本': {
+        defender: 'w', warnLen: 6, bad: 'Nxe5?', good: 'Nxd4', also: null,
+        idea: '黑方用 …Nd4 引誘白方貪吃 e5 兵；…Qg5 同時威脅 g2 和 e5，貪吃 f7 就會被 Qxg2 與 Nf3# 反殺。',
+        counter: '直接 Nxd4 exd4 再 O-O，白方多得空間又沒有風險。對方送兵時先問：吃了之後我的國王還安全嗎？',
+        line: ['Nxd4', 'exd4', 'O-O', 'g6', 'd3', 'Bg7']
+      },
+      '英格倫': {
+        defender: 'w', warnLen: 10, bad: 'Bc3?', good: 'Nc3', also: null,
+        idea: '黑方棄 b2 兵換取快速出子；若白方 Bc3? Bb4 牽制，之後 Qd2 Bxc3 Qxc3?? 就會被 Qc1# 悶殺。',
+        counter: '…Qxb2 之後走 Nc3！，用馬擋住斜線並準備 Rb1 驅趕黑后；不要把象放到 c3 被 …Bb4 牽制。',
+        line: ['Nc3', 'Bb4', 'Rb1', 'Qa3', 'Nd5', 'Ba5']
+      },
+      '大象': {
+        defender: 'w', warnLen: 10, bad: 'Nxd5?', good: 'e3', also: null,
+        idea: '白方貪吃 d5 兵，黑方 …Nxd5 Bxd8 Bb4+ 之後 Kxd8，白方送出皇后只換回一部分子力，淨少一個輕子。',
+        counter: '改走 e3（或 Nf3）鞏固中心就好。看到 Bg5 牽制皇后時，先確認黑方的馬被牽制是不是只是假象。',
+        line: ['e3', 'c6', 'Bd3', 'Bd6', 'Nge2', 'O-O']
+      },
+      '卡羅康': {
+        defender: 'b', warnLen: 9, bad: 'Ngf6??', good: 'Ndf6', also: null,
+        idea: '黑方用 g8 的馬跳 f6，d7 的馬還擋在國王旁邊，Nd6# 形成悶殺。',
+        counter: '用 d7 的馬去 f6（Ndf6），讓 g8 的馬保留彈性；對方馬能到 d6 時，先確認國王附近的格子沒有被自己棋子堵死。',
+        line: ['Ndf6', 'Nf3', 'Nxe4', 'Qxe4', 'Nf6', 'Qe3']
+      },
+      '炸肝': {
+        defender: 'b', warnLen: 9, bad: 'Nxd5?', good: 'Na5', also: null,
+        idea: '白方棄馬 Nxf7，Kxf7 後 Qf3+ 把黑王拉到中央，之後連續攻擊。',
+        counter: '5…Na5! 先把 Bc4 趕走：Bb5+ c6 dxc6 bxc6 Be2 h6 Nf3 e4 Ne5 Bd6，局面平衡。不要貪吃 d5 兵。',
+        line: ['Na5', 'Bb5+', 'c6', 'dxc6', 'bxc6', 'Be2', 'h6', 'Nf3', 'e4', 'Ne5', 'Bd6']
+      },
+      '外星人': {
+        defender: 'b', warnLen: 9, bad: null, good: 'h6', also: 'Bf5',
+        idea: '白方 Ng5 是不穩的棄子，想用 Nxf7 把黑王拉出來，並沒有單一的陷阱著法。',
+        counter: '…h6 逼白方出手；Nxf7 Kxf7 吃下之後用 Nf3 Be6 讓王回到 g8，黑方多一子而安全。也可以 …Bf5 直接拒絕。',
+        line: ['h6', 'Nxf7', 'Kxf7', 'Nf3', 'Be6', 'Bd3', 'Kg8']
+      }
+    };
+
+    function getTrapLesson(trap) {
+      for (const key of Object.keys(TRAP_LESSONS)) {
+        if (trap.name.startsWith(key)) return TRAP_LESSONS[key];
+      }
+      return null;
+    }
 
     const appState = {
       board: [],
@@ -3963,6 +4039,77 @@
       void requestLiveHint();
     }
 
+    // ---- 陷阱教學：偵測目前局面是否走入已知陷阱路線，並教學如何應對 ----
+    let activeTrapForPanel = null;
+
+    function findMatchingTrap() {
+      const sans = appState.moveHistory.slice(0, appState.viewIndex).map(m => m.san.replace(/[+#]+$/, ''));
+      if (sans.length === 0 || appState.customStart) return null;
+      for (const trap of DEMO_TRAPS) {
+        const les = getTrapLesson(trap);
+        if (!les) continue;
+        if (sans.length < les.warnLen) continue;
+        const norm = x => x.replace(/[+#]+$/, '');
+        const prefixOk = sans.slice(0, les.warnLen).every((san, i) => san === norm(trap.moves[i]));
+        if (!prefixOk) continue;
+        if (sans.length <= trap.moves.length &&
+            sans.every((san, i) => san === norm(trap.moves[i]))) {
+          return { trap, les, played: sans.length, mode: 'trap' };
+        }
+        const rest = sans.slice(les.warnLen);
+        if (rest.length > 0 && rest.length <= les.line.length &&
+            rest.every((san, i) => san === norm(les.line[i]))) {
+          return { trap, les, played: sans.length, mode: 'counter' };
+        }
+      }
+      return null;
+    }
+
+    function updateTrapPanel() {
+      const panel = document.getElementById('trapPanel');
+      if (!panel) return;
+      const hit = findMatchingTrap();
+      activeTrapForPanel = hit;
+      if (!hit) {
+        panel.classList.add('hidden');
+        return;
+      }
+      const { trap, les, played } = hit;
+      const sideZh = les.defender === 'w' ? '白方' : '黑方';
+      const title = document.getElementById('trapPanelTitle');
+      const body = document.getElementById('trapPanelBody');
+      const atWarn = played === les.warnLen && hit.mode === 'trap';
+      if (title) {
+        title.textContent = hit.mode === 'counter'
+          ? `✅ 正確應對：${trap.name}`
+          : atWarn
+            ? `⚠ 小心陷阱：${trap.name}（${sideZh}要注意）`
+            : `📖 陷阱路線：${trap.name}`;
+      }
+      if (body) {
+        const rows = [];
+        rows.push(`<p><span class="text-amber-300 font-semibold">原理：</span>${escapeHtml(les.idea)}</p>`);
+        if (les.bad) {
+          rows.push(`<p><span class="text-rose-300 font-semibold">中招的著法：</span><span class="font-mono">${escapeHtml(les.bad)}</span></p>`);
+        }
+        rows.push(`<p><span class="text-emerald-300 font-semibold">正確應對：</span><span class="font-mono">${escapeHtml(les.good)}</span>${les.also ? `（也可 <span class="font-mono">${escapeHtml(les.also)}</span>）` : ''}</p>`);
+        rows.push(`<p><span class="text-sky-300 font-semibold">反擊要點：</span>${escapeHtml(les.counter)}</p>`);
+        body.innerHTML = rows.join('');
+      }
+      panel.classList.remove('hidden');
+    }
+
+    function trapShowCounterLine() {
+      if (!activeTrapForPanel) return;
+      const { trap, les } = activeTrapForPanel;
+      runSanLine([...trap.moves.slice(0, les.warnLen), ...les.line]);
+    }
+
+    function trapShowTrapLine() {
+      if (!activeTrapForPanel) return;
+      runSanLine(activeTrapForPanel.trap.moves);
+    }
+
     // ---- 試走模式：從已分析的棋局任一局面走不同著法，原分析保留，可一鍵返回 ----
     function enterTryout(baseIdx) {
       appState.tryoutStash = {
@@ -4140,6 +4287,7 @@
 
     function updateMoveHistoryUI() {
       updateTryoutBanner();
+      updateTrapPanel();
       const listEl = document.getElementById('moveHistoryList');
       const stepCounterEl = document.getElementById('stepCounterText');
       const badgeEl = document.getElementById('currentMoveRatingBadge');
@@ -4473,7 +4621,11 @@
       if (appState.isAnalyzing) return;
       const openingIdx = Number(document.getElementById('selectDemoOpening')?.value) || 0;
       const demoLines = [...OPENING_BOOK_LINES, ...DEMO_TRAPS.map(t => t.moves)];
-      const demoSans = demoLines[openingIdx] || demoLines[0];
+      runSanLine(demoLines[openingIdx] || demoLines[0]);
+    }
+
+    function runSanLine(demoSans) {
+      if (appState.isAnalyzing) return;
       const tempState = {
         board: createInitialBoard(),
         turn: 'w',
@@ -4755,6 +4907,8 @@
       });
 
       document.getElementById('btnExitTryout')?.addEventListener('click', exitTryout);
+      document.getElementById('btnTrapShowCounter')?.addEventListener('click', trapShowCounterLine);
+      document.getElementById('btnTrapShowTrap')?.addEventListener('click', trapShowTrapLine);
       document.getElementById('btnStepFirst')?.addEventListener('click', () => setViewStep(0));
       document.getElementById('btnStepPrev')?.addEventListener('click', () => setViewStep(appState.viewIndex - 1));
       document.getElementById('btnStepNext')?.addEventListener('click', () => setViewStep(appState.viewIndex + 1));
