@@ -1974,7 +1974,9 @@
     const GREAT_ONLY_MOVE_GAP = 8;
     const RATING_INACCURACY_LOSS = 5;
     const RATING_MISTAKE_LOSS = 10;
-    const RATING_BLUNDER_LOSS = 20;
+    const RATING_BLUNDER_LOSS = 18;
+    const MISS_MIN_OPPONENT_LOSS = 15; // 對手上一步至少損失這麼多勝率，才可能算「錯失」
+    const DEEPEN_MIN_LOSS = 3;         // 損失達此值的著法會加深搜尋，避免邊緣手因深度不足而誤判
 
     function calcFirstPlySacrifice(afterState, playedMove, replyPvUciList, mover) {
       let gained = 0;
@@ -3068,7 +3070,7 @@
           const pm = prevAfter.mateValue;
           const prevAllowedMate = typeof pm === 'number' && pm !== 0 &&
             (prevItem.turn === 'w' ? pm < 0 : pm > 0);
-          prevOppErr = prevLoss >= RATING_MISTAKE_LOSS || prevAllowedMate;
+          prevOppErr = prevLoss >= MISS_MIN_OPPONENT_LOSS || prevAllowedMate;
         }
       }
 
@@ -3366,7 +3368,7 @@
 
             const highLossOrSpecialMove =
               !rec.quality.isBook &&
-              (rec.quality.loss >= 10 || rec.rating === 'Brilliant' || rec.rating === 'Great' || rec.onlyMoveGap >= 8);
+              (rec.quality.loss >= DEEPEN_MIN_LOSS || rec.rating === 'Brilliant' || rec.rating === 'Great' || rec.onlyMoveGap >= 8);
 
             const beforeDiffOver300 =
               Math.abs(rec.stockfishAfterCp - rec.stockfishBeforeCp) > 300 ||
